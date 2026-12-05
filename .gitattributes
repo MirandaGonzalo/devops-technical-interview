@@ -1,0 +1,14 @@
+# Normalizar finales de línea: el repo guarda LF y los scripts siempre usan LF,
+# para que funcionen dentro de contenedores Linux aunque se clone en Windows.
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Binarios
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.eot binary
