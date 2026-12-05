@@ -29,7 +29,7 @@ WORKDIR /app
 COPY --from=builder /wheels /wheels
 RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
 
-COPY --chown=app:app . .
+COPY . .
 RUN chmod +x entrypoint.sh
 
 USER app

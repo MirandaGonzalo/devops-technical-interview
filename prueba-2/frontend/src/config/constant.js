@@ -25,6 +25,5 @@ export const CONFIG = {
     navListTitleHide: false, // disable on free version
     configBlock: true, // disable on free version
     layout6Background: 'linear-gradient(to right, #A445B2 0%, #D41872 52%, #FF0066 100%)', // disable on free version
-    layout6BackSize: '', // disable on free version
-    API_SERVER: 'http://localhost:8000/api/'
+    layout6BackSize: '' // disable on free version
 };
