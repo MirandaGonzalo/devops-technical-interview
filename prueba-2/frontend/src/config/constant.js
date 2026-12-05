@@ -1,7 +1,8 @@
 export const BASENAME = ''; // don't add '/' at end off BASENAME
 export const BASE_URL = '/app/dashboard/default';
 export const BASE_TITLE = ' | Craftech Example App ';
-export const API_SERVER = 'http://localhost:8000/api/';
+// Ruta relativa: nginx (mismo origen) reenvía /api/ al backend. Configurable en el build.
+export const API_SERVER = process.env.REACT_APP_API_SERVER || '/api/';
 
 export const CONFIG = {
     layout: 'vertical', // disable on free version
@@ -24,5 +25,6 @@ export const CONFIG = {
     navListTitleHide: false, // disable on free version
     configBlock: true, // disable on free version
     layout6Background: 'linear-gradient(to right, #A445B2 0%, #D41872 52%, #FF0066 100%)', // disable on free version
-    layout6BackSize: '' // disable on free version
+    layout6BackSize: '', // disable on free version
+    API_SERVER: 'http://localhost:8000/api/'
 };
