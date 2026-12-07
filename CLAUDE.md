@@ -13,7 +13,7 @@ El autor es Gonzalo Miranda (AWS Certified Cloud Practitioner). Las decisiones d
 - **No tomar decisiones de arquitectura sin consultar.** Si hay más de una opción razonable, presentarlas con sus trade-offs y esperar la elección.
 - **Explicar el concepto detrás de cada cambio** (por qué multi-stage, por qué healthcheck, etc.). El autor tiene que poder defender todo en una entrevista.
 - **Cambios chicos y revisables.** Un commit por unidad lógica, mensajes en formato Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
-- **Flujo de ramas.** Se trabaja en ramas `feat/*` que entran a `develop` por PR con squash merge (los commits de prueba no quedan en el historial). `develop` integra y publica imágenes en Docker Hub; `main` despliega a staging y recibe `develop` con merge commit (conserva los SHA, así staging despliega la misma imagen ya buildeada); los tags `prueba3-v*` despliegan a producción.
+- **Flujo de ramas.** Se trabaja en ramas `feat/*` que entran a `develop` por PR con squash merge (los commits de prueba no quedan en el historial). `develop` integra y publica imágenes en Docker Hub; `main` despliega a staging. `main` recibe `develop` con merge commit. El deploy no usa el SHA del merge: resuelve la imagen a partir del último commit que tocó `prueba-3/`, que ya fue publicada desde `develop`. Los tags `prueba3-v*` despliegan a producción.
 - Documentación en español.
 
 ## Reglas técnicas
