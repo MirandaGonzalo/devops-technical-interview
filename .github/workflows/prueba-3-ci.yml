@@ -37,6 +37,14 @@ jobs:
     needs: lint
     runs-on: ubuntu-latest
     steps:
+      # Falla temprano y con un mensaje claro si falta la configuración del repo
+      - name: Verificar configuración
+        run: |
+          if [ -z "${{ vars.DOCKERHUB_USERNAME }}" ]; then
+            echo "::error::Falta la variable DOCKERHUB_USERNAME (Settings > Secrets and variables > Actions > Variables)"
+            exit 1
+          fi
+
       - uses: actions/checkout@v6
 
       - uses: docker/setup-buildx-action@v4
