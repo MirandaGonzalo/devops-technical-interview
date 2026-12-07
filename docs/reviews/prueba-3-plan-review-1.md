@@ -243,4 +243,4 @@ Sección movida a mis notas personales de estudio.
 
 ## Estado de los hallazgos
 
-Pendiente: decisiones en curso.
+Decisiones del autor registradas en [docs/ai-usage.md](../ai-usage.md), entrada 11. La Fase 1 (CI) está implementada; el CD (staging, release y rollback) queda para el final.
