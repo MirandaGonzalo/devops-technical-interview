@@ -3,7 +3,6 @@ name: prueba3-${DEPLOY_ENV:?definir DEPLOY_ENV en .env (ver .env.example)}
 services:
   nginx:
     image: ${IMAGE_NAME:?definir IMAGE_NAME en .env (ver .env.example)}:${IMAGE_TAG:?definir IMAGE_TAG en .env (ver .env.example)}
-    # Solo para uso local: en los servidores la imagen se descarga ya buildeada por el CI
     build:
       context: .
       args:
@@ -11,7 +10,8 @@ services:
     ports:
       - "${HOST_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/version.txt"]
+      test:
+        ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/version.txt"]
       interval: 10s
       timeout: 3s
       retries: 3
