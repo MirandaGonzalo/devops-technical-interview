@@ -1,4 +1,4 @@
-name: prueba3-${DEPLOY_ENV:-local}
+name: prueba3-${DEPLOY_ENV:?definir DEPLOY_ENV en .env (ver .env.example)}
 
 services:
   nginx:
