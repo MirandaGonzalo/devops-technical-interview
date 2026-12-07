@@ -1,0 +1,51 @@
+name: craftech-app
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?definir POSTGRES_DB en .env (ver .env.example)}
+      POSTGRES_USER: ${POSTGRES_USER:?definir POSTGRES_USER en .env (ver .env.example)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD en .env (ver .env.example)}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: craftech-backend:local
+    env_file: .env
+    # Django lee las credenciales con otros nombres: se mapean desde POSTGRES_*
+    environment:
+      SQL_DATABASE: ${POSTGRES_DB:?definir POSTGRES_DB en .env (ver .env.example)}
+      SQL_USER: ${POSTGRES_USER:?definir POSTGRES_USER en .env (ver .env.example)}
+      SQL_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD en .env (ver .env.example)}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # La imagen no tiene curl: se comprueba con Python que gunicorn acepte conexiones
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8000), timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: craftech-frontend:local
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:8080"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

@@ -1,6 +1,11 @@
 # Registro de uso de IA
 
-Herramientas: Claude (claude.ai y Claude Code) con un subagente propio (`.claude/agents/devops-reviewer.md`) y reglas de proyecto (`CLAUDE.md`).
+Herramientas:
+
+- **Claude** (claude.ai, app de escritorio): análisis de la consigna y de mi solución de una postulación anterior, e implementación iterativa de la Prueba 2 (Dockerfiles, docker-compose, nginx, entrypoint y primera versión de la documentación). Accedía a los archivos del repositorio mediante el conector de la app de escritorio.
+- **Claude Code:** aplicar las decisiones tomadas sobre la revisión, validar el stack de punta a punta y documentar.
+- **Subagente propio `devops-reviewer`** (`.claude/agents/devops-reviewer.md`): revisión independiente contra la consigna; no modifica archivos.
+- **Reglas de proyecto** (`CLAUDE.md`): convenciones que la IA tiene que respetar.
 
 Formato de cada entrada: qué pedí → qué propuso la IA → qué decidí y por qué.
 
@@ -9,4 +14,106 @@ Formato de cada entrada: qué pedí → qué propuso la IA → qué decidí y po
 | # | Tema | Qué pedí | Qué propuso la IA | Qué decidí y por qué |
 |---|------|----------|-------------------|----------------------|
 | 1 | Enfoque general | Analizar mi solución de una postulación anterior contra la consigna nueva | Lista de errores y gaps por prueba | Rehacer el repo desde cero usando la solución anterior solo como base teórica, para tener un historial limpio |
-| 2 | Uso de IA | Cómo usar IA de forma que se note el criterio | Agente que genere todo vs. agente revisor | Agente **revisor** que no escribe código: yo implemento y decido, la IA cuestiona y explica |
+| 2 | Uso de IA | Cómo usar IA de forma que se note el criterio | Agente que genere todo vs. agente revisor | Un agente revisor independiente que no escribe código. La implementación la hice iterando con Claude; mi rol fue indicar qué hacer, probar cada cambio, detectar errores y decidir qué aplicar. |
+| 3 | Versión de Python (P2) | Si usar la última versión de Python disponible en Docker Hub | `python:3.10-slim`: es la más nueva que soporta Django 4.0; slim en lugar de alpine por compatibilidad de `psycopg2` con glibc | Acepté. Python 3.10 ya no tiene soporte, lo dejo documentado como deuda técnica con la recomendación de actualizar Django a una LTS vigente |
+| 4 | Variables de entorno (P2) | Qué variables necesita la app y dónde ponerlas | Un único `.env` en `prueba-2/` + `.env.example` versionado, eliminando `backend/.env.postgres` | Acepté, pidiendo que la justificación quede escrita en el README. Saqué `DATABASE=postgres` porque la espera a la base pasa a resolverse con healthcheck |
+| 5 | Dockerfile del backend (P2) | Dockerfile multi-stage para Django con gunicorn y usuario no root | Etapa builder con `gcc libpq-dev` y `--no-install-recommends` | El build falló (`limits.h: No such file or directory`). Lo diagnostiqué con el log: `--no-install-recommends` dejaba afuera `libc6-dev`. Lo agregué explícitamente y mantuve el flag para no inflar la imagen |
+| 6 | Frontend (P2) | Cómo servir React en producción y conectarlo con el backend | Build multi-stage (node → nginx-unprivileged) y nginx como reverse proxy de `/api/`, cambiando `API_SERVER` a ruta relativa | Acepté: evita CORS, no expone el backend al host y la misma imagen sirve en cualquier dominio. Es el único cambio al código fuente de la app. Fuera del código fuente también modifiqué `requirements.txt` (agregué `gunicorn` y subí `psycopg2` a 2.9.9, justificado en el README) y `entrypoint.sh` (saqué el loop de `nc`, `makemigrations` y `flush`) |
+| 7 | Alcance (P2) | Si sumaba agregar Swagger con los endpoints | No: es trabajo de desarrollo fuera de la consigna y obliga a tocar dependencias viejas. Alternativa: tabla de endpoints + smoke test | Descarté Swagger. Prefiero un smoke test que verifique el deploy automáticamente |
+| 8 | Versiones de imágenes (P2) | Por qué esas versiones de Postgres, Node y nginx | Había propuesto `postgres:16`, `node:22` y `nginx 1.27`, versiones desactualizadas (nginx 1.27 ya no tenía soporte) | Le pedí verificar contra las fuentes oficiales y definí un criterio: última versión estable con soporte que sea compatible con la app. Quedó `postgres:18` (con el nuevo path de volumen de la imagen 18+), `node:24` (LTS) y `nginx 1.30` (stable). Python queda en 3.10 por compatibilidad con Django 4.0 |
+| 9 | Node 24 vs lockfile (P2) | Build con `node:24` | `npm ci` falló: el npm de Node 24 exige entradas en el lockfile (`fsevents`) que el `package-lock.json` original de la app no tiene | Volví a `node:22` (LTS en mantenimiento, con soporte hasta abril 2027), con el que el lockfile es válido. No regeneré el lockfile porque cambiaría el árbol de dependencias de la app, y eso es responsabilidad del equipo de desarrollo |
+| 10 | Revisión 1 (P2) | Revisar la Prueba 2 con el subagente `devops-reviewer` contra la consigna base | 2 bloqueantes, 6 importantes y 7 sugerencias ([docs/reviews/prueba-2-review-1.md](reviews/prueba-2-review-1.md)) | **Apliqué:** README único en la raíz con una sección por prueba, que suma levantar en local, desplegar en AWS y la justificación (B1); sección de uso de IA (B2); borré el `API_SERVER` muerto de `constant.js` porque apuntaba a un puerto que no expongo (I1); corregí la frase "único cambio" de la entrada 6 porque no era exacta (I2); healthcheck del backend y frontend con `service_healthy`, para no servir 502 mientras corre `migrate` (I4); `.env*` en el `.dockerignore` del frontend, porque CRA mete las variables en el bundle público (I5); saqué `--chown` para que el proceso no pueda reescribir su código (I6); mapeé `SQL_*` desde `POSTGRES_*` en el compose, porque dos valores iguales a mano no eran una sola fuente de verdad (S1, opción b); `pg_isready -h localhost` para evitar un healthy falso durante la inicialización (S2); `${VAR:?mensaje}` para fallar con un error claro (S3); saqué `backend` de `DJANGO_ALLOWED_HOSTS` porque nginx reenvía el `Host` original (S7). **Solo documenté:** `loaddata` en cada arranque (I3) y `pytest-django` en la imagen (S5), aceptables para la prueba; y dependencias del frontend sin uso, que recomiendo eliminar al equipo de desarrollo. **No apliqué:** re-resolución de DNS en nginx (S4), sobreingeniería para esta prueba. Moví las preguntas de entrevista de la revisión a mis notas personales |
+| 11 | Plan de la Prueba 3 | Revisar mi plan de CI/CD con el `devops-reviewer` antes de implementar | 6 bloqueantes, 11 importantes y sugerencias ([docs/reviews/prueba-3-plan-review-1.md](reviews/prueba-3-plan-review-1.md)) | **Acepté:** `version.txt` generado en el build sin tocar el `index.html`; producción retaggea la imagen del último commit que tocó `prueba-3/` (build once); tags `prueba3-v*`; tres workflows (CI/staging, release, rollback); `scp-action` para llevar los archivos a la EC2; un proyecto de compose por ambiente; SSH con clave dedicada, usuario sin root y fingerprint (documentado como trade-off); GitHub Environments; Docker Hub público; `nginx-unprivileged`; Elastic IP y alarma de Budgets. **Cambié el orden:** el merge de `develop` a `main` y el CD quedan para el final. Flujo: `feat/*` → `develop` (squash, publica imágenes) → `main` (merge commit, despliega staging) |
+| 12 | Prueba local del CI con `act` | Cómo probar el pipeline sin llenar el historial de commits de prueba (corrección de mi postulación anterior) | Correr el workflow localmente con `act` simulando un `pull_request` | Lo usé antes de pushear y encontró dos problemas del smoke test: un puerto fijo (8080) que chocaba con otro contenedor y un `curl` al puerto publicado que dependía de la red del runner. Lo reescribí para probar desde dentro del contenedor con `docker exec` + `wget`, sin publicar puertos, y con un `trap` que borra el contenedor siempre |
+| 13 | Configuración del repo (P3) | Diagnosticar el fallo del CI en GitHub (`invalid tag "/miranda-craftech-nginx:..."`) | El tag quedaba sin usuario porque `vars.DOCKERHUB_USERNAME` llegaba vacía: la había cargado como secreto y no como variable | Lo corregí en GitHub y agregué al workflow un paso que falla temprano con un mensaje claro si falta la variable. Aprendizaje: `act` no detecta errores de configuración del repo, porque ahí las variables se pasan a mano |
+| 14 | Tag `latest` (P3) | Publicar también `latest` además del SHA, como en mi postulación anterior, para no tener que copiar el SHA en pruebas manuales | Publicar SHA + `latest` cumple la consigna (latest no es el único tag), pero los ambientes deben desplegar por SHA: `latest` se pisa en cada push y no permite saber qué corre ni volver atrás | Acepté: el CI publica los dos tags; `latest` queda como atajo para pruebas manuales y staging/producción despliegan por SHA |
+| 15 | Revisión del CI (P3) | Revisar la Fase 1 (CI) de la Prueba 3 con el `devops-reviewer` | Sin bloqueantes para el CI, 1 problema de diseño que rompe el CD, 6 importantes y 9 sugerencias ([docs/reviews/prueba-3-ci-review-1.md](reviews/prueba-3-ci-review-1.md)) | **Error de la IA (B-CD1):** en el diseño del flujo de ramas, la IA había afirmado que el merge commit de `develop` a `main` "conserva los SHA". No es así: el merge commit tiene un SHA propio, sin imagen publicada, y staging habría fallado en el primer deploy. Corregí la regla en `CLAUDE.md`: el deploy resuelve la imagen a partir del último commit que tocó `prueba-3/`. **Hallazgo aceptado que había quedado sin aplicar:** el login a Docker Hub antes del build (I8 de la revisión del plan, I6 de esta). **Apliqué en el CI:** `cancel-in-progress` solo en PR, para no dejar un SHA de `develop` sin imagen (I3); `.dockerignore` como lista de permitidos (I4); login antes del build, solo en push (I6); la variable de Docker Hub por `env:` y no interpolada en el script, contra inyección de comandos (S1); `timeout-minutes` en los dos jobs (S3); el smoke test falla con un mensaje claro si nginx no responde (S4) y verifica que el proceso corre como uid 101 (S5); `DEPLOY_ENV` obligatorio en el compose, para que dos ambientes no compartan proyecto (I2); "Desplegado con GitHub Actions" en el `index.html` en lugar del texto de prueba (S9). **Para el CD, cuando lo implemente:** resolver la imagen con el último commit que tocó `prueba-3/` y verificar que exista antes de desplegar (B-CD1 a); `up -d --no-build --pull always`, para que el servidor nunca buildee una imagen propia (I1 a); un directorio por ambiente en la EC2 (I2). **Documenté en el README:** que `latest` es lo último integrado en `develop`, no lo que está en producción; la justificación de `paths: prueba-3/**`; por qué no hay caché de build ni digest fijo. **No apliqué:** caché de build (I5) y digest fijo (S7), justificados en el README; el fallback para PR desde forks (S2), porque el repositorio tiene un solo autor y no recibe PR de forks; los PR nunca publican, porque el login y el push solo corren en `push`; `actionlint` en el CI (S6), porque lo corrí en la validación local y pasa sin hallazgos, y sumarlo al pipeline agrega otra imagen a mantener fijada por un beneficio marginal en un único workflow: queda como mejora si el repo crece en workflows |
+
+## Prompts
+
+### Prompts textuales
+
+Además de los prompts de cada pedido, dos archivos del repositorio funcionan como prompts de sistema: [`CLAUDE.md`](../CLAUDE.md), que Claude Code carga en cada sesión con las reglas del proyecto, y [`.claude/agents/devops-reviewer.md`](../.claude/agents/devops-reviewer.md), que define el rol, las reglas, el checklist y el formato de respuesta del subagente revisor.
+
+#### Invocación del devops-reviewer (revisión 1 de la Prueba 2)
+
+```text
+Usá el subagente devops-reviewer para revisar mi solución de la Prueba 2 (carpeta prueba-2/).
+
+Contexto:
+- La consigna está en prueba-tecnica.pdf, sección "Prueba 2 — Deployment Django + React.js".
+- Me postulo para junior: revisá contra los requisitos base. El desafío adicional de Kubernetes todavía no está hecho, no lo marques como faltante.
+- Mis decisiones están registradas y justificadas en prueba-2/README.md y docs/ai-usage.md. Si no estás de acuerdo con alguna, decilo y explicá por qué.
+
+Validá especialmente:
+- Los Dockerfiles del backend y del frontend.
+- El docker-compose.yml (corré `docker compose config` desde prueba-2/ para validarlo).
+- El nginx.conf y el entrypoint.sh.
+
+Respondé con tu formato de revisión.
+```
+
+Claude Code le reenvió este pedido al subagente con tres agregados: verificar que las variables del compose coincidan con las que leen Django y el frontend, avisar si `hadolint` u otra herramienta no estaba instalada en lugar de saltear el chequeo, y citar archivo:línea en cada observación.
+
+#### Aplicación de las decisiones sobre la revisión 1
+
+```text
+Aplicá estas decisiones sobre la revisión del devops-reviewer de la Prueba 2.
+
+0. Guardá la revisión completa en docs/reviews/prueba-2-review-1.md, tal cual, salvo la sección "Preguntas de entrevista", que reemplazás por la nota: "Sección movida a mis notas personales de estudio."
+
+Aplicar:
+- B1: el README va en la raíz, común a las 3 pruebas, con una sección por prueba. Mové a la sección "Prueba 2" el contenido de prueba-2/README.md (variables y versiones) y después borrá ese archivo. Completá la sección con: cómo levantarlo en local (cp .env.example .env, docker compose up --build, cómo verificar y el usuario test@admin.com / 12345678), cómo desplegarlo en AWS (ECR, ECS Fargate, RDS, Secrets Manager, ALB) y la justificación: un proceso por contenedor en vez de supervisor, gunicorn, nginx como reverse proxy, healthchecks en vez del loop de nc, y por qué se sacaron flush y makemigrations.
+- B2: sección "Uso de IA" en el README raíz que linkee docs/ai-usage.md y docs/reviews/, y declare las herramientas y MCPs usados.
+- I1: borrar el API_SERVER duplicado dentro de CONFIG en constant.js.
+- I2: corregir en ai-usage.md lo de "único cambio a la app": es el único cambio al código fuente; además se modificaron requirements.txt (gunicorn, psycopg2 2.9.9) y entrypoint.sh. Justificar psycopg2 en el README.
+- I4: healthcheck del backend con un one-liner de Python que abra un socket a localhost:8000 (la imagen no tiene curl), y el frontend con depends_on service_healthy.
+- I5: agregar .env* al .dockerignore del frontend.
+- I6: sacar --chown=app:app del COPY del backend.
+- S1 (b): en el compose, mapear SQL_DATABASE, SQL_USER y SQL_PASSWORD desde POSTGRES_* y sacarlos del .env.example. Corregir en el README la justificación de "una sola fuente de verdad".
+- S2: pg_isready con -h localhost.
+- S3: ${VAR:?mensaje} en las variables obligatorias del compose.
+- S7: sacar "backend" de DJANGO_ALLOWED_HOSTS.
+
+Solo documentar en el README:
+- I3: loaddata corre en cada arranque. Aceptable para la prueba, no para un ambiente real.
+- S5: pytest-django queda en la imagen de producción. Deuda técnica.
+- Dependencias del frontend sin uso: eslintrc (nombre parecido al oficial @eslint/eslintrc, arrastra ESLint 4), jquery, react-nvd3 y styled-components. El multi-stage evita que lleguen a la imagen final. Recomendar su eliminación al equipo de desarrollo.
+
+No aplicar:
+- S4: re-resolución de DNS en nginx. Es sobreingeniería para esta prueba.
+
+Agregá una entrada a docs/ai-usage.md con estas decisiones y su porqué. No hagas commit: lo reviso yo antes.
+```
+
+### Síntesis de la conversación iterativa con Claude (claude.ai)
+
+| Etapa | Qué pedí (síntesis) | Qué hice con la respuesta |
+|---|---|---|
+| Análisis inicial | Comparar mi solución de la postulación anterior con la consigna nueva y marcar errores y faltantes | Decidí rehacer el repo desde cero, usando la solución anterior como base teórica |
+| Flujo de trabajo con IA | Cómo usar IA para que se note el criterio | Definí un subagente revisor que no escribe código y reglas de proyecto en CLAUDE.md |
+| Variables de entorno | Qué variables lee la app y cómo organizarlas | Unifiqué en un .env con .env.example versionado y eliminé .env.postgres |
+| Dockerfile del backend | Dockerfile multi-stage con gunicorn y usuario no root | Lo probé; el build falló por libc6-dev y lo diagnostiqué con el log |
+| Frontend | Cómo servir React en producción y conectarlo con el backend | Acepté nginx como servidor estático y reverse proxy; verifiqué el login desde la interfaz |
+| Alcance | Si sumaba agregar Swagger | Lo descarté por estar fuera de la consigna |
+| Versiones | Por qué esas versiones de Postgres, Node y nginx, verificadas en las fuentes oficiales | Detecté que las propuestas estaban desactualizadas y definí un criterio de versiones |
+| Node 24 | Probar Node 24 (Active LTS) | Falló npm ci por el lockfile; volví a Node 22 sin regenerar el lockfile |
+| Dependencias | Revisar una dependencia del frontend que recordaba como sospechosa | Encontré eslintrc y otras tres sin uso; decidí documentarlas en lugar de tocar el lockfile |
+| Revisión | Cómo invocar al revisor y qué hacer con su devolución | Analicé cada hallazgo y decidí cuáles aplicar, documentar o descartar |
+
+## Conceptos aplicados
+
+- **Builds multi-stage:** las herramientas de compilación (gcc, Node) quedan en la etapa de build y no llegan a la imagen final.
+- **Caché de capas de Docker:** las dependencias se copian e instalan antes que el código, así un cambio de código no reinstala todo.
+- **Contenedores sin root:** el backend corre como `app` y el frontend con `nginx-unprivileged`.
+- **Un proceso por contenedor:** escalado, logs y reinicios independientes, en lugar de supervisor.
+- **Servidor WSGI de producción:** gunicorn con varios workers en lugar de `runserver`.
+- **`exec` y PID 1:** el entrypoint termina con `exec "$@"` para que gunicorn reciba las señales de apagado.
+- **Healthchecks y orden de arranque:** `depends_on` con `condition: service_healthy` en lugar de loops de `sleep`.
+- **Red interna de Docker y DNS por nombre de servicio:** el backend llega a la base como `db` y nginx al backend como `backend`.
+- **Exposición mínima de puertos:** solo el frontend publica un puerto en el host.
+- **Reverse proxy y mismo origen:** nginx reenvía `/api/` al backend, así el navegador no necesita CORS.
+- **Builds reproducibles:** `npm ci` con lockfile e imágenes y dependencias con versiones fijadas.
+- **Mínimo privilegio en variables y archivos:** Postgres recibe solo sus tres variables (no todo el `.env`) y el código queda de root, solo lectura para la app.
+- **Secretos fuera del repositorio:** solo se versiona `.env.example`; en la nube, Secrets Manager.
+- **Normalización de finales de línea:** `.gitattributes` fuerza LF para que `entrypoint.sh` funcione al clonar en Windows.

@@ -1,0 +1,3 @@
+# Lista de permitidos: al contexto de build solo entra lo que copia el Dockerfile
+*
+!index.html
