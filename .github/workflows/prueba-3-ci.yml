@@ -1,0 +1,81 @@
+name: Prueba 3 - CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "prueba-3/**"
+      - ".github/workflows/prueba-3-ci.yml"
+  push:
+    branches: [develop]
+    paths:
+      - "prueba-3/**"
+      - ".github/workflows/prueba-3-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prueba-3-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/miranda-craftech-nginx:${{ github.sha }}
+
+jobs:
+  lint:
+    name: Lint del Dockerfile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: hadolint
+        run: docker run --rm -i hadolint/hadolint:v2.14.0 < prueba-3/Dockerfile
+
+  build:
+    name: Build, smoke test y push
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      # La imagen se carga en el Docker local del runner para probarla antes de publicarla
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: prueba-3
+          build-args: APP_VERSION=${{ github.sha }}
+          tags: ${{ env.IMAGE }}
+          load: true
+          push: false
+
+      - name: Smoke test
+        run: |
+          set -e
+          # Sin publicar puertos: la prueba corre dentro del contenedor (wget de alpine),
+          # así no depende de la red del runner
+          docker run -d --name smoke "$IMAGE"
+          # El contenedor se borra siempre, pase o falle el test
+          trap 'docker rm -f smoke > /dev/null' EXIT
+          # Espera a que nginx responda (hasta 10 intentos)
+          for i in $(seq 1 10); do
+            docker exec smoke wget -q -O /dev/null http://127.0.0.1:8080/ && break
+            sleep 1
+          done
+          DEPLOYED=$(docker exec smoke wget -q -O - http://127.0.0.1:8080/version.txt)
+          echo "Versión servida: $DEPLOYED"
+          test "$DEPLOYED" = "${{ github.sha }}"
+
+      # Solo se publica en push a develop (los PR buildean y prueban, pero no publican)
+      - name: Login a Docker Hub
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push
+        if: github.event_name == 'push'
+        run: docker push "$IMAGE"
