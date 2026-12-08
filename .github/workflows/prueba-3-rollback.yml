@@ -1,0 +1,68 @@
+name: Prueba 3 - Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Ambiente"
+        required: true
+        type: choice
+        options: [staging, production]
+      version:
+        description: "SHA completo (40 caracteres) o tag prueba3-vX.Y.Z"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/miranda-craftech-nginx
+
+jobs:
+  resolve:
+    name: Validar versión
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolver versión
+        id: resolve
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]]; then
+            SHA="$VERSION"
+          elif [[ "$VERSION" =~ ^prueba3-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if ! git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null; then
+              echo "::error::El tag $VERSION no existe en el repo"
+              exit 1
+            fi
+            SHA=$(git log -1 --format=%H "$VERSION" -- prueba-3/)
+          else
+            echo "::error::Versión inválida: usar un SHA completo o un tag prueba3-vX.Y.Z"
+            exit 1
+          fi
+          if ! docker buildx imagetools inspect "$REPOSITORY:$VERSION" > /dev/null; then
+            echo "::error::$REPOSITORY:$VERSION no existe en Docker Hub"
+            exit 1
+          fi
+          echo "Rollback de ${{ inputs.environment }} a $REPOSITORY:$VERSION (versión $SHA)"
+          echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: resolve
+    uses: ./.github/workflows/prueba-3-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      image_tag: ${{ needs.resolve.outputs.tag }}
+      expected_version: ${{ needs.resolve.outputs.sha }}
+    secrets: inherit

@@ -1,0 +1,65 @@
+name: Prueba 3 - Release a producción
+
+on:
+  push:
+    tags: ["prueba3-v*"]
+
+permissions:
+  contents: read
+
+env:
+  REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/miranda-craftech-nginx
+
+jobs:
+  promote:
+    name: Promover imagen
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Validar tag y resolver imagen
+        id: resolve
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^prueba3-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::El tag $GITHUB_REF_NAME no respeta el formato prueba3-vX.Y.Z"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::El tag $GITHUB_REF_NAME no apunta a un commit de main"
+            exit 1
+          fi
+          SHA=$(git log -1 --format=%H -- prueba-3/)
+          echo "Imagen a promover: $REPOSITORY:$SHA"
+          if ! docker buildx imagetools inspect "$REPOSITORY:$SHA" > /dev/null; then
+            echo "::error::$REPOSITORY:$SHA no existe en Docker Hub"
+            exit 1
+          fi
+          if docker buildx imagetools inspect "$REPOSITORY:$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "::error::$REPOSITORY:$GITHUB_REF_NAME ya existe; los tags de versión no se sobrescriben"
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Retag sin rebuild
+        env:
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: docker buildx imagetools create -t "$REPOSITORY:$GITHUB_REF_NAME" "$REPOSITORY:$SHA"
+
+  deploy:
+    needs: promote
+    uses: ./.github/workflows/prueba-3-deploy.yml
+    with:
+      environment: production
+      image_tag: ${{ github.ref_name }}
+      expected_version: ${{ needs.promote.outputs.sha }}
+    secrets: inherit
