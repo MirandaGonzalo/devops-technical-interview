@@ -179,7 +179,30 @@ Propuesta con servicios administrados, para no operar servidores ni la base de d
 
 ## Prueba 3 — CI/CD
 
-Pendiente.
+> En construcción: la Fase 1 (CI) está implementada. El CD (staging, producción y rollback) y las instrucciones para replicar el entorno se completan en la próxima etapa.
+
+### CI
+
+Workflow: [`.github/workflows/prueba-3-ci.yml`](.github/workflows/prueba-3-ci.yml).
+
+- **En cada pull request** hacia `develop` o `main`: lint del Dockerfile con hadolint, build de la imagen y smoke test. No publica nada ni usa secretos.
+- **En cada push a `develop`:** lo mismo, y además publica la imagen en Docker Hub.
+
+#### Tags de la imagen
+
+Cada build publica dos tags:
+
+- **El SHA completo del commit:** es inmutable y es el que usan los ambientes. Permite saber exactamente qué versión corre y volver a una anterior.
+- **`latest`:** un atajo para pruebas manuales, que se pisa en cada publicación. Como se publica desde `develop`, **`latest` es lo último integrado en `develop`, no lo que está en producción**: puede contener cambios que todavía no pasaron por staging. Ningún ambiente despliega `latest`.
+
+#### Por qué el filtro `paths: prueba-3/**`
+
+El repositorio tiene tres pruebas, y el pipeline solo tiene que correr cuando cambia algo de esta. El filtro incluye toda la carpeta `prueba-3/` y el propio workflow, en lugar de solo el `index.html`, porque un cambio en el `Dockerfile`, en el `docker-compose.yml` o en el workflow también cambia lo que se buildea o cómo se prueba. El costo es que un cambio que no afecta la imagen (por ejemplo, el `.env.example`) también publica una imagen nueva. Para una imagen de este tamaño es preferible eso a que un cambio relevante quede sin buildear.
+
+#### Por qué no hay caché de build ni digest fijo
+
+- **Caché de build:** la imagen tiene dos capas propias, la copia del `index.html` y la generación de `version.txt`, y las dos cambian en cada build. Una caché (por ejemplo `cache-from: type=gha`) no ahorraría tiempo y sumaría configuración. En una imagen con dependencias, como el backend de la Prueba 2, sí convendría.
+- **Digest fijo:** la base está fijada como `nginxinc/nginx-unprivileged:1.30-alpine`, que recibe los parches de seguridad de la rama 1.30 sin cambios de versión menor. Fijarla por digest (`@sha256:...`) haría el build totalmente reproducible, pero obliga a actualizar el digest a mano o con Dependabot para recibir esos parches. Para esta prueba se priorizó recibir los parches con un tag de versión menor fijada, el mismo criterio que en la Prueba 2.
 
 ---
 
