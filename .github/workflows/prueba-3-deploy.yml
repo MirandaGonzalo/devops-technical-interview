@@ -1,0 +1,79 @@
+name: Prueba 3 - Deploy (reutilizable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "staging o production"
+        required: true
+        type: string
+      image_tag:
+        description: "Tag de la imagen en Docker Hub (SHA o prueba3-vX.Y.Z)"
+        required: true
+        type: string
+      expected_version:
+        description: "SHA que tiene que devolver /version.txt"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy a ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: prueba-3-deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      IMAGE_NAME: ${{ vars.DOCKERHUB_USERNAME }}/miranda-craftech-nginx
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      EXPECTED_VERSION: ${{ inputs.expected_version }}
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: prueba-3
+
+      - name: Configurar SSH
+        env:
+          EC2_USER: ${{ secrets.EC2_USER }}
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          for var in EC2_HOST EC2_USER SSH_KEY KNOWN_HOSTS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Falta el secret de $var en el environment $ENVIRONMENT"
+              exit 1
+            fi
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host ec2
+            HostName $EC2_HOST
+            User $EC2_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          CONFIG
+
+      - name: Copiar compose y script
+        run: scp prueba-3/docker-compose.yml prueba-3/deploy.sh "ec2:/opt/prueba3/$ENVIRONMENT/"
+
+      - name: Deploy
+        run: ssh ec2 bash "/opt/prueba3/$ENVIRONMENT/deploy.sh" "$ENVIRONMENT" "$IMAGE_NAME" "$IMAGE_TAG" "$EXPECTED_VERSION"
+
+      - name: Smoke test desde afuera
+        run: |
+          if [ "$ENVIRONMENT" = production ]; then PORT=80; else PORT=8080; fi
+          URL="http://$EC2_HOST:$PORT/version.txt"
+          SERVED=$(curl -fsS --max-time 5 --retry 5 --retry-delay 2 --retry-all-errors "$URL")
+          echo "$URL devuelve $SERVED"
+          test "$SERVED" = "$EXPECTED_VERSION"
