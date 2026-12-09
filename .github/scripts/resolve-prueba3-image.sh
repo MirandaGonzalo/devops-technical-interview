@@ -8,7 +8,9 @@ set -euo pipefail
 REF="${1:?Uso: $0 <ref>}"
 TREE=$(git rev-parse "$REF:prueba-3")
 
-for commit in $(git log --format=%H origin/develop -- prueba-3/); do
+# --first-parent: solo los commits propios de develop (los que publicó el CI), sin
+# seguir el lado de main en los merges hacia develop.
+for commit in $(git log --first-parent --format=%H origin/develop -- prueba-3/); do
   if [ "$(git rev-parse "$commit:prueba-3" 2>/dev/null)" = "$TREE" ]; then
     echo "$commit"
     exit 0

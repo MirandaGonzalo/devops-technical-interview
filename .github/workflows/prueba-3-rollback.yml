@@ -28,25 +28,13 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
       - name: Resolver versión
         id: resolve
         env:
           VERSION: ${{ inputs.version }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          if [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]]; then
-            SHA="$VERSION"
-          elif [[ "$VERSION" =~ ^prueba3-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            if ! git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null; then
-              echo "::error::El tag $VERSION no existe en el repo"
-              exit 1
-            fi
-            SHA=$(bash .github/scripts/resolve-prueba3-image.sh "refs/tags/$VERSION")
-          else
+          if [[ ! "$VERSION" =~ ^([0-9a-f]{40}|prueba3-v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "::error::Versión inválida: usar un SHA completo o un tag prueba3-vX.Y.Z"
             exit 1
           fi
@@ -54,7 +42,14 @@ jobs:
             echo "::error::$REPOSITORY:$VERSION no existe en Docker Hub"
             exit 1
           fi
-          echo "Rollback de ${{ inputs.environment }} a $REPOSITORY:$VERSION (versión $SHA)"
+          # La versión esperada se lee de la propia imagen: es la fuente de verdad y no
+          # depende de cómo esté hoy el historial de develop.
+          SHA=$(docker run --rm --entrypoint cat "$REPOSITORY:$VERSION" /usr/share/nginx/html/version.txt)
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::La imagen $REPOSITORY:$VERSION no tiene un version.txt válido"
+            exit 1
+          fi
+          echo "Rollback de $ENVIRONMENT a $REPOSITORY:$VERSION (versión $SHA)"
           echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
