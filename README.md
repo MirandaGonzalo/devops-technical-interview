@@ -392,7 +392,7 @@ Workflows:
 
 #### Cómo se resuelve la imagen a desplegar
 
-El CI publica imágenes solo desde `develop`, etiquetadas con el SHA de cada commit. El commit de `main` tiene otro SHA, así que el deploy no lo puede usar directamente. El script [`.github/scripts/resolve-prueba3-image.sh`](.github/scripts/resolve-prueba3-image.sh) busca en `develop` el commit cuyo `prueba-3/` es **idéntico en contenido** al de la ref a desplegar y devuelve su SHA. Antes de desplegar se verifica que esa imagen exista en Docker Hub.
+El CI publica imágenes solo desde `develop`, etiquetadas con el SHA de cada commit. El commit de `main` tiene otro SHA, así que el deploy no lo puede usar directamente. El script [`.github/scripts/resolve-prueba3-image.sh`](.github/scripts/resolve-prueba3-image.sh) busca en `develop` el commit cuyo `prueba-3/` es **idéntico en contenido** al de la ref a desplegar y devuelve su SHA. Antes de desplegar se verifica que esa imagen exista en Docker Hub. Si se mergeó a `main` antes de que terminara el CI de `develop`, staging espera hasta 5 minutos a que la imagen se publique en lugar de fallar.
 
 Se resuelve por contenido y no por historial para que el deploy no dependa de cómo se mergeó el PR a `main` (merge commit, squash o rebase). La primera versión usaba `git log -1 -- prueba-3/` y falló justamente cuando un PR a `main` entró con squash (ver la entrada 19 de [`docs/ai-usage.md`](docs/ai-usage.md)).
 
@@ -419,13 +419,17 @@ git tag -a prueba3-v1.0.0 -m "Prueba 3 v1.0.0"
 git push origin prueba3-v1.0.0
 ```
 
-El workflow valida que el tag tenga el formato `prueba3-vX.Y.Z`, que apunte a un commit de `main` y que esa versión no exista ya en Docker Hub (los tags de versión no se sobrescriben). Después crea el tag de versión sobre la imagen existente con `docker buildx imagetools create`, sin rebuild, y el deploy queda esperando aprobación en *Actions → Review deployments*.
+El workflow valida que el tag tenga el formato `prueba3-vX.Y.Z` y que apunte a un commit de `main`. Si la versión ya existe en Docker Hub, solo la acepta cuando apunta a la misma imagen: los tags de versión no se sobrescriben, pero un release rechazado en la aprobación o fallido se puede reintentar con *Re-run all jobs*. Después crea el tag de versión sobre la imagen existente con `docker buildx imagetools create`, sin rebuild, y el deploy queda esperando aprobación en *Actions → Review deployments*.
 
 #### Rollback
 
 *Actions → Prueba 3 - Rollback → Run workflow* (desde `main`), eligiendo el ambiente y la versión: un SHA completo de 40 caracteres o un tag `prueba3-vX.Y.Z`. La versión se valida con una expresión regular y se pasa al script por variable de entorno, no interpolada, para evitar inyección de comandos. En producción también requiere aprobación.
 
-Hay dos niveles de rollback: el **automático**, dentro de `deploy.sh`, cuando un deploy nuevo no levanta, y el **manual**, para volver atrás una versión que levantó bien pero tiene un problema funcional.
+El SHA esperado se lee del `version.txt` de la propia imagen, que es la fuente de verdad: no depende de cómo esté hoy el historial de `develop`.
+
+Hay dos niveles de rollback: el **automático**, dentro de `deploy.sh`, cuando un deploy nuevo no levanta, y el **manual**, para volver atrás una versión que levantó bien pero tiene un problema funcional. El rollback automático usa la imagen anterior que ya está en el servidor (`--pull missing`), así funciona aunque Docker Hub no responda.
+
+**Limitación:** el rollback cambia la imagen, no el `docker-compose.yml`. Cada deploy copia el compose actual del repositorio, así que un cambio en el compose tiene que ser compatible con las versiones anteriores de la imagen. Si un compose roto hace fallar un deploy, el rollback automático también falla y hay que corregirlo con un nuevo commit.
 
 #### Seguridad del pipeline
 
@@ -434,10 +438,17 @@ Hay dos niveles de rollback: el **automático**, dentro de `deploy.sh`, cuando u
 - **Usuario `deploy` dedicado**, sin contraseña ni `sudo`, con una clave que solo existe en los secrets de GitHub. La clave de administración es otra.
 - **GitHub Environments:** los secrets del servidor están por ambiente; producción exige aprobación manual y solo acepta deploys desde `main` o tags `prueba3-v*`.
 - **Inputs no interpolados** en los scripts (`env:`), y `permissions: contents: read` en todos los workflows.
+- **Argumentos validados en el runner** antes de mandarlos por SSH: el shell remoto interpreta la línea de comando antes de ejecutar `deploy.sh`, así que la validación tiene que estar del lado que envía.
 
 #### Cómo replicar el entorno
 
-**1. Servidor (EC2 `t3.micro`, Ubuntu 24.04 x86_64, región `us-east-1`).** Grupo de seguridad con entrada en 22 (SSH), 80 (producción) y 8080 (staging), y una Elastic IP. Como root:
+**1. Servidor (EC2 `t3.micro`, Ubuntu 24.04 x86_64, región `us-east-1`).**
+
+- Al lanzarla, crear un par de claves de administración (ED25519) para el usuario `ubuntu`. Es distinto de la clave de deploy.
+- Grupo de seguridad con entrada desde `0.0.0.0/0` en 22 (SSH, porque los runners de GitHub no tienen IP fija; ver trade-offs), 80 (producción) y 8080 (staging).
+- Asignar una Elastic IP y asociarla a la instancia **antes** de cargar los secrets: la IP pública por defecto cambia si la instancia se detiene.
+
+Conectarse con `ssh -i <clave-admin>.pem ubuntu@<elastic-ip>`, pasar a root con `sudo -i` y ejecutar:
 
 ```bash
 # Swap de 2 GiB: la instancia tiene 1 GiB de RAM
@@ -466,7 +477,7 @@ sshd -t && systemctl reload ssh
 
 La clave de deploy se genera aparte, sin passphrase porque la usa GitHub Actions: `ssh-keygen -t ed25519 -f craftech-prueba3-deploy -C github-actions-prueba3`.
 
-**2. Docker Hub.** Un repositorio público `miranda-craftech-nginx` (el servidor baja la imagen sin login) y un access token con permiso de escritura.
+**2. Docker Hub.** Un repositorio público `miranda-craftech-nginx` (el servidor baja la imagen sin login) y un access token con permiso de escritura. En un fork, el CI tiene que publicar al menos una imagen en ese repositorio (un push a `develop` que toque `prueba-3/`) antes del primer deploy a staging.
 
 **3. GitHub.**
 
@@ -475,10 +486,10 @@ La clave de deploy se genera aparte, sin passphrase porque la usa GitHub Actions
 
 | Secret | Valor |
 |---|---|
-| `EC2_HOST` | IP pública del servidor |
+| `EC2_HOST` | Elastic IP del servidor |
 | `EC2_USER` | `deploy` |
 | `EC2_SSH_KEY` | Clave privada de deploy completa |
-| `EC2_KNOWN_HOSTS` | `<IP> ssh-ed25519 AAAA...`, la host key del servidor. Se obtiene **desde el propio servidor** con `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`, no con `ssh-keyscan`, que confiaría en lo que responda la red |
+| `EC2_KNOWN_HOSTS` | `<elastic-ip> ssh-ed25519 AAAA...`, la host key del servidor, con la Elastic IP adelante (es la dirección contra la que se verifica). Se obtiene **desde el propio servidor** con `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`, no con `ssh-keyscan`, que confiaría en lo que responda la red |
 
 - En `production`: *Required reviewers* y *Deployment branches and tags* limitado a `main` y al patrón de tag `prueba3-v*`. En `staging`: solo `main`.
 
@@ -489,6 +500,10 @@ La clave de deploy se genera aparte, sin passphrase porque la usa GitHub Actions
 - **El usuario `deploy` está en el grupo `docker`,** que en la práctica equivale a root en el host. Se acepta porque no tiene contraseña ni `sudo` y su clave solo vive en GitHub. La alternativa más estricta es Docker rootless.
 - **Deploy por SSH en lugar de ECS:** el pipeline queda visible y explicable, y entra en una instancia chica. En la arquitectura de la Prueba 1, el mismo flujo actualizaría la *task definition* del servicio de ECS en lugar de conectarse por SSH.
 - **Sin HTTPS:** no hay dominio. En producción iría detrás de un ALB o CloudFront con un certificado de ACM.
+- **Unos segundos de corte por deploy:** compose recrea el contenedor sobre el mismo puerto. Un esquema blue/green lo evitaría, pero es sobreingeniería para un servidor único.
+- **Las imágenes viejas quedan en el servidor:** `docker image prune -f` solo borra las que no tienen tag. Ocupan casi nada, porque comparten las capas base y cada versión suma menos de 1 KB propio, y aceleran un rollback.
+- **Parches del sistema operativo:** en el modelo de responsabilidad compartida le tocan al cliente. Ubuntu trae `unattended-upgrades` activado para las actualizaciones de seguridad; en un entorno real se sumaría un proceso de parches y reinicios programados.
+- **Quién puede crear releases:** cualquiera con permiso de escritura puede pushear un tag `prueba3-v*`. Con un solo autor no hace falta más; en un equipo se agregaría un ruleset de tags, además de la aprobación de producción que ya existe.
 - **CD pull-based (por ejemplo, Watchtower) descartado:** sigue un tag móvil (`latest`), lo que choca con desplegar cada ambiente por un SHA conocido y con la aprobación manual de producción.
 
 ---

@@ -39,6 +39,27 @@ jobs:
         with:
           sparse-checkout: prueba-3
 
+      # Se valida en el runner porque ssh pasa los argumentos al shell remoto, que los
+      # interpreta antes de ejecutar deploy.sh: una validación dentro del script llegaría tarde.
+      - name: Validar argumentos
+        run: |
+          if [[ ! "$ENVIRONMENT" =~ ^(staging|production)$ ]]; then
+            echo "::error::Ambiente inválido: $ENVIRONMENT"
+            exit 1
+          fi
+          if [[ ! "$IMAGE_NAME" =~ ^[a-z0-9._-]+/[a-z0-9._-]+$ ]]; then
+            echo "::error::Imagen inválida: $IMAGE_NAME"
+            exit 1
+          fi
+          if [[ ! "$IMAGE_TAG" =~ ^([0-9a-f]{40}|prueba3-v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Tag inválido: $IMAGE_TAG"
+            exit 1
+          fi
+          if [[ ! "$EXPECTED_VERSION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Versión esperada inválida: $EXPECTED_VERSION"
+            exit 1
+          fi
+
       - name: Configurar SSH
         env:
           EC2_USER: ${{ secrets.EC2_USER }}
@@ -51,6 +72,7 @@ jobs:
               exit 1
             fi
           done
+          umask 077
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
@@ -68,7 +90,11 @@ jobs:
         run: scp prueba-3/docker-compose.yml prueba-3/deploy.sh "ec2:/opt/prueba3/$ENVIRONMENT/"
 
       - name: Deploy
-        run: ssh ec2 bash "/opt/prueba3/$ENVIRONMENT/deploy.sh" "$ENVIRONMENT" "$IMAGE_NAME" "$IMAGE_TAG" "$EXPECTED_VERSION"
+        # Los argumentos se expanden del lado del runner a propósito y ya fueron validados en
+        # el paso "Validar argumentos"; por eso se desactiva el aviso SC2029.
+        run: |
+          # shellcheck disable=SC2029
+          ssh ec2 bash "/opt/prueba3/$ENVIRONMENT/deploy.sh" "$ENVIRONMENT" "$IMAGE_NAME" "$IMAGE_TAG" "$EXPECTED_VERSION"
 
       - name: Smoke test desde afuera
         run: |

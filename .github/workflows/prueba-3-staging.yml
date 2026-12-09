@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# Un push a main a la vez: evita que el deploy de un push viejo termine después del nuevo
+concurrency:
+  group: prueba-3-staging
+  cancel-in-progress: false
+
 env:
   REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/miranda-craftech-nginx
 
@@ -20,7 +25,7 @@ jobs:
     name: Resolver imagen
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
@@ -33,10 +38,20 @@ jobs:
         run: |
           SHA=$(bash .github/scripts/resolve-prueba3-image.sh HEAD)
           echo "Imagen a desplegar: $REPOSITORY:$SHA"
-          if ! docker buildx imagetools inspect "$REPOSITORY:$SHA" > /dev/null; then
-            echo "::error::$REPOSITORY:$SHA no existe en Docker Hub. ¿Pasó el CI de develop?"
-            exit 1
-          fi
+          # Si se mergeó a main antes de que terminara el CI de develop, la imagen
+          # todavía no existe: se espera hasta 5 minutos en lugar de fallar.
+          for attempt in $(seq 1 10); do
+            if OUTPUT=$(docker buildx imagetools inspect "$REPOSITORY:$SHA" 2>&1); then
+              break
+            fi
+            if [ "$attempt" -eq 10 ]; then
+              echo "$OUTPUT"
+              echo "::error::No se pudo verificar $REPOSITORY:$SHA en Docker Hub (ver el error de arriba). ¿Pasó el CI de develop?"
+              exit 1
+            fi
+            echo "La imagen todavía no está publicada (intento $attempt/10), reintentando en 30 s"
+            sleep 30
+          done
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
   deploy:
