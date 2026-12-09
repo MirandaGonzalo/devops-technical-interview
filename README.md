@@ -14,6 +14,8 @@ Cada prueba tiene su propio README con las instrucciones, la justificación de l
 
 **Prueba 3 desplegada:** staging en http://54.236.97.25:8080 y producción en http://54.236.97.25 (cada uno con `/version.txt`, que muestra el SHA de la imagen que corre).
 
+**Prueba 2 desplegada:** http://54.236.97.25:3000, restringida a mi IP por usar un usuario de prueba con credenciales públicas (ver el [README de la Prueba 2](prueba-2/README.md#desplegado-en-una-ec2-demo)).
+
 ## Estructura del repositorio
 
 ```
