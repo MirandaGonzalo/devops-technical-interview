@@ -1,0 +1,48 @@
+name: Prueba 3 - CD staging
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "prueba-3/**"
+      - ".github/workflows/prueba-3-*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/miranda-craftech-nginx
+
+jobs:
+  resolve:
+    name: Resolver imagen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Último commit que tocó prueba-3/
+        id: resolve
+        run: |
+          SHA=$(git log -1 --format=%H -- prueba-3/)
+          echo "Imagen a desplegar: $REPOSITORY:$SHA"
+          if ! docker buildx imagetools inspect "$REPOSITORY:$SHA" > /dev/null; then
+            echo "::error::$REPOSITORY:$SHA no existe en Docker Hub. ¿Pasó el CI de develop?"
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: resolve
+    uses: ./.github/workflows/prueba-3-deploy.yml
+    with:
+      environment: staging
+      image_tag: ${{ needs.resolve.outputs.sha }}
+      expected_version: ${{ needs.resolve.outputs.sha }}
+    secrets: inherit

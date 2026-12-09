@@ -25,7 +25,7 @@ env:
 
 jobs:
   lint:
-    name: Lint del Dockerfile
+    name: Lint del Dockerfile y del script de deploy
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -33,6 +33,9 @@ jobs:
 
       - name: hadolint
         run: docker run --rm -i hadolint/hadolint:v2.14.0 < prueba-3/Dockerfile
+
+      - name: shellcheck
+        run: shellcheck prueba-3/deploy.sh
 
   build:
     name: Build, smoke test y push
