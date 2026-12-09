@@ -320,7 +320,41 @@ Propuesta con servicios administrados, para no operar servidores ni la base de d
 
 ## Prueba 3 — CI/CD
 
-> En construcción: la Fase 1 (CI) está implementada. El CD (staging, producción y rollback) y las instrucciones para replicar el entorno se completan en la próxima etapa.
+Un cambio en `prueba-3/index.html` (o en cualquier archivo de `prueba-3/`) dispara el build de la imagen y termina actualizando el servicio, primero en staging y, con un release, en producción.
+
+| Ambiente | URL | Cuándo se despliega |
+|---|---|---|
+| Staging | http://54.236.97.25:8080 ([`/version.txt`](http://54.236.97.25:8080/version.txt)) | Automáticamente con cada push a `main` |
+| Producción | http://54.236.97.25 ([`/version.txt`](http://54.236.97.25/version.txt)) | Con un tag `prueba3-vX.Y.Z`, previa aprobación manual |
+
+`/version.txt` devuelve el SHA del commit con el que se buildeó la imagen: es la forma de verificar qué versión corre en cada ambiente.
+
+### Flujo completo
+
+```
+feat/* ──PR + squash──▶ develop ──PR──▶ main ──tag prueba3-vX.Y.Z──▶ producción
+                          │               │                              ▲
+                     CI: lint, build,   CD: deploy                 aprobación manual
+                     smoke test y push  a staging                  (GitHub Environment)
+                     (imagen :SHA)      (misma imagen)             (misma imagen, retag)
+```
+
+1. **`feat/*` → `develop`:** el PR corre el CI sin publicar. Al mergear, el CI vuelve a correr y publica la imagen con el SHA del commit.
+2. **`develop` → `main`:** despliega staging con la imagen que ya publicó el CI. El servidor nunca buildea.
+3. **Tag `prueba3-vX.Y.Z` sobre `main`:** re-etiqueta esa misma imagen con la versión (sin rebuild) y la despliega en producción después de una aprobación.
+4. **Rollback:** workflow manual que vuelve cualquier ambiente a un SHA o a un tag anterior.
+
+Es el principio de *build once, deploy many*: la imagen que corre en producción es byte a byte la que se probó en staging.
+
+### Cómo probarlo en local
+
+```bash
+cd prueba-3
+cp .env.example .env
+docker compose up --build
+```
+
+Queda en http://localhost:8080 y http://localhost:8080/version.txt devuelve `dev`.
 
 ### CI
 
@@ -344,6 +378,118 @@ El repositorio tiene tres pruebas, y el pipeline solo tiene que correr cuando ca
 
 - **Caché de build:** la imagen tiene dos capas propias, la copia del `index.html` y la generación de `version.txt`, y las dos cambian en cada build. Una caché (por ejemplo `cache-from: type=gha`) no ahorraría tiempo y sumaría configuración. En una imagen con dependencias, como el backend de la Prueba 2, sí convendría.
 - **Digest fijo:** la base está fijada como `nginxinc/nginx-unprivileged:1.30-alpine`, que recibe los parches de seguridad de la rama 1.30 sin cambios de versión menor. Fijarla por digest (`@sha256:...`) haría el build totalmente reproducible, pero obliga a actualizar el digest a mano o con Dependabot para recibir esos parches. Para esta prueba se priorizó recibir los parches con un tag de versión menor fijada, el mismo criterio que en la Prueba 2.
+
+### CD
+
+Workflows:
+
+| Workflow | Disparador | Qué hace |
+|---|---|---|
+| [`prueba-3-staging.yml`](.github/workflows/prueba-3-staging.yml) | Push a `main` (o manual desde `main`) | Resuelve la imagen y despliega staging |
+| [`prueba-3-release.yml`](.github/workflows/prueba-3-release.yml) | Tag `prueba3-vX.Y.Z` | Valida el tag, re-etiqueta la imagen y despliega producción con aprobación |
+| [`prueba-3-rollback.yml`](.github/workflows/prueba-3-rollback.yml) | Manual (`workflow_dispatch`) | Despliega en el ambiente elegido un SHA o un tag anterior |
+| [`prueba-3-deploy.yml`](.github/workflows/prueba-3-deploy.yml) | Reutilizable (`workflow_call`) | El deploy en sí: lo usan los tres anteriores |
+
+#### Cómo se resuelve la imagen a desplegar
+
+El CI publica imágenes solo desde `develop`, etiquetadas con el SHA de cada commit. El commit de `main` tiene otro SHA, así que el deploy no lo puede usar directamente. El script [`.github/scripts/resolve-prueba3-image.sh`](.github/scripts/resolve-prueba3-image.sh) busca en `develop` el commit cuyo `prueba-3/` es **idéntico en contenido** al de la ref a desplegar y devuelve su SHA. Antes de desplegar se verifica que esa imagen exista en Docker Hub.
+
+Se resuelve por contenido y no por historial para que el deploy no dependa de cómo se mergeó el PR a `main` (merge commit, squash o rebase). La primera versión usaba `git log -1 -- prueba-3/` y falló justamente cuando un PR a `main` entró con squash (ver la entrada 19 de [`docs/ai-usage.md`](docs/ai-usage.md)).
+
+#### Qué hace un deploy
+
+El workflow reutilizable se conecta por SSH a la EC2 con el usuario `deploy`, copia `docker-compose.yml` y [`deploy.sh`](prueba-3/deploy.sh) a la carpeta del ambiente (`/opt/prueba3/staging` o `/opt/prueba3/production`) y ejecuta el script, que:
+
+1. Escribe el `.env` del ambiente (imagen, tag, puerto y nombre del proyecto de compose).
+2. Ejecuta `docker compose up -d --no-build --pull always --wait`: baja la imagen, nunca buildea en el servidor y espera a que el healthcheck dé `healthy`.
+3. Verifica que `/version.txt` devuelva el SHA esperado.
+4. **Si algo falla, vuelve automáticamente a la versión anterior** y termina con error, así el workflow queda en rojo.
+5. Registra cada intento en `deploys.log` (`ok`, `failed` o `restored`).
+
+Después, el workflow hace un smoke test **desde afuera** contra la IP pública, que además comprueba el grupo de seguridad y el mapeo de puertos.
+
+Cada ambiente es un proyecto de compose distinto (`prueba3-staging` y `prueba3-production`), con su carpeta, su `.env` y su puerto, así que pueden correr versiones diferentes en el mismo servidor. Los deploys de un mismo ambiente no corren en paralelo (`concurrency` por ambiente) y uno en curso nunca se cancela.
+
+#### Release a producción
+
+```bash
+git checkout main
+git pull
+git tag -a prueba3-v1.0.0 -m "Prueba 3 v1.0.0"
+git push origin prueba3-v1.0.0
+```
+
+El workflow valida que el tag tenga el formato `prueba3-vX.Y.Z`, que apunte a un commit de `main` y que esa versión no exista ya en Docker Hub (los tags de versión no se sobrescriben). Después crea el tag de versión sobre la imagen existente con `docker buildx imagetools create`, sin rebuild, y el deploy queda esperando aprobación en *Actions → Review deployments*.
+
+#### Rollback
+
+*Actions → Prueba 3 - Rollback → Run workflow* (desde `main`), eligiendo el ambiente y la versión: un SHA completo de 40 caracteres o un tag `prueba3-vX.Y.Z`. La versión se valida con una expresión regular y se pasa al script por variable de entorno, no interpolada, para evitar inyección de comandos. En producción también requiere aprobación.
+
+Hay dos niveles de rollback: el **automático**, dentro de `deploy.sh`, cuando un deploy nuevo no levanta, y el **manual**, para volver atrás una versión que levantó bien pero tiene un problema funcional.
+
+#### Seguridad del pipeline
+
+- **SSH nativo** (`ssh`/`scp`) en lugar de actions de terceros como `appleboy/ssh-action`: la clave privada no pasa por código que no controlo.
+- **Host key verificada** (`StrictHostKeyChecking yes` con `known_hosts` cargado desde un secret): si alguien se hace pasar por el servidor, la conexión falla.
+- **Usuario `deploy` dedicado**, sin contraseña ni `sudo`, con una clave que solo existe en los secrets de GitHub. La clave de administración es otra.
+- **GitHub Environments:** los secrets del servidor están por ambiente; producción exige aprobación manual y solo acepta deploys desde `main` o tags `prueba3-v*`.
+- **Inputs no interpolados** en los scripts (`env:`), y `permissions: contents: read` en todos los workflows.
+
+#### Cómo replicar el entorno
+
+**1. Servidor (EC2 `t3.micro`, Ubuntu 24.04 x86_64, región `us-east-1`).** Grupo de seguridad con entrada en 22 (SSH), 80 (producción) y 8080 (staging), y una Elastic IP. Como root:
+
+```bash
+# Swap de 2 GiB: la instancia tiene 1 GiB de RAM
+fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+# Docker desde el repositorio oficial
+apt-get update && apt-get install -y ca-certificates curl
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+# Usuario de deploy y carpetas de los ambientes
+adduser --disabled-password --gecos "" deploy
+usermod -aG docker deploy
+mkdir -p /home/deploy/.ssh /opt/prueba3/staging /opt/prueba3/production
+echo 'ssh-ed25519 AAAA... github-actions-prueba3' > /home/deploy/.ssh/authorized_keys
+chmod 700 /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys
+chown -R deploy:deploy /home/deploy/.ssh /opt/prueba3
+
+# SSH solo con clave y sin root
+printf 'PasswordAuthentication no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/99-hardening.conf
+sshd -t && systemctl reload ssh
+```
+
+La clave de deploy se genera aparte, sin passphrase porque la usa GitHub Actions: `ssh-keygen -t ed25519 -f craftech-prueba3-deploy -C github-actions-prueba3`.
+
+**2. Docker Hub.** Un repositorio público `miranda-craftech-nginx` (el servidor baja la imagen sin login) y un access token con permiso de escritura.
+
+**3. GitHub.**
+
+- *Settings → Secrets and variables → Actions*: variable `DOCKERHUB_USERNAME` y secret `DOCKERHUB_TOKEN`.
+- *Settings → Environments*: `staging` y `production`, cada uno con estos secrets:
+
+| Secret | Valor |
+|---|---|
+| `EC2_HOST` | IP pública del servidor |
+| `EC2_USER` | `deploy` |
+| `EC2_SSH_KEY` | Clave privada de deploy completa |
+| `EC2_KNOWN_HOSTS` | `<IP> ssh-ed25519 AAAA...`, la host key del servidor. Se obtiene **desde el propio servidor** con `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`, no con `ssh-keyscan`, que confiaría en lo que responda la red |
+
+- En `production`: *Required reviewers* y *Deployment branches and tags* limitado a `main` y al patrón de tag `prueba3-v*`. En `staging`: solo `main`.
+
+#### Decisiones y trade-offs
+
+- **Una sola EC2 para los dos ambientes:** por costo, para la prueba. En un entorno real staging y producción estarían separados (otra instancia o, mejor, otra cuenta), para que un problema en staging no afecte a producción.
+- **Puerto 22 abierto a internet:** los runners de GitHub no tienen IP fija. Se compensa con autenticación solo por clave, root deshabilitado y host key verificada. Las alternativas sin puerto abierto son SSM Session Manager, un runner self-hosted o EC2 Instance Connect.
+- **El usuario `deploy` está en el grupo `docker`,** que en la práctica equivale a root en el host. Se acepta porque no tiene contraseña ni `sudo` y su clave solo vive en GitHub. La alternativa más estricta es Docker rootless.
+- **Deploy por SSH en lugar de ECS:** el pipeline queda visible y explicable, y entra en una instancia chica. En la arquitectura de la Prueba 1, el mismo flujo actualizaría la *task definition* del servicio de ECS en lugar de conectarse por SSH.
+- **Sin HTTPS:** no hay dominio. En producción iría detrás de un ALB o CloudFront con un certificado de ACM.
+- **CD pull-based (por ejemplo, Watchtower) descartado:** sigue un tag móvil (`latest`), lo que choca con desplegar cada ambiente por un SHA conocido y con la aprobación manual de producción.
 
 ---
 
