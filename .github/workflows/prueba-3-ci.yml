@@ -6,11 +6,13 @@ on:
     paths:
       - "prueba-3/**"
       - ".github/workflows/prueba-3-ci.yml"
+      - ".github/scripts/**"
   push:
     branches: [develop]
     paths:
       - "prueba-3/**"
       - ".github/workflows/prueba-3-ci.yml"
+      - ".github/scripts/**"
 
 permissions:
   contents: read
@@ -35,7 +37,7 @@ jobs:
         run: docker run --rm -i hadolint/hadolint:v2.14.0 < prueba-3/Dockerfile
 
       - name: shellcheck
-        run: shellcheck prueba-3/deploy.sh
+        run: shellcheck prueba-3/deploy.sh .github/scripts/*.sh
 
   build:
     name: Build, smoke test y push

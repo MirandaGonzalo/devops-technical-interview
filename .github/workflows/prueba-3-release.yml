@@ -33,7 +33,7 @@ jobs:
             echo "::error::El tag $GITHUB_REF_NAME no apunta a un commit de main"
             exit 1
           fi
-          SHA=$(git log -1 --format=%H -- prueba-3/)
+          SHA=$(.github/scripts/resolve-prueba3-image.sh "$GITHUB_SHA")
           echo "Imagen a promover: $REPOSITORY:$SHA"
           if ! docker buildx imagetools inspect "$REPOSITORY:$SHA" > /dev/null; then
             echo "::error::$REPOSITORY:$SHA no existe en Docker Hub"

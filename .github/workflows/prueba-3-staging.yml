@@ -6,6 +6,7 @@ on:
     paths:
       - "prueba-3/**"
       - ".github/workflows/prueba-3-*.yml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -27,10 +28,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Último commit que tocó prueba-3/
+      - name: Resolver la imagen de develop con el mismo prueba-3/
         id: resolve
         run: |
-          SHA=$(git log -1 --format=%H -- prueba-3/)
+          SHA=$(.github/scripts/resolve-prueba3-image.sh HEAD)
           echo "Imagen a desplegar: $REPOSITORY:$SHA"
           if ! docker buildx imagetools inspect "$REPOSITORY:$SHA" > /dev/null; then
             echo "::error::$REPOSITORY:$SHA no existe en Docker Hub. ¿Pasó el CI de develop?"
