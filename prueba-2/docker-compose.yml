@@ -18,7 +18,7 @@ services:
 
   backend:
     build: ./backend
-    image: craftech-backend:local
+    image: ${BACKEND_IMAGE:-craftech-backend:local}
     env_file: .env
     # Django lee las credenciales con otros nombres: se mapean desde POSTGRES_*
     environment:
@@ -39,7 +39,7 @@ services:
 
   frontend:
     build: ./frontend
-    image: craftech-frontend:local
+    image: ${FRONTEND_IMAGE:-craftech-frontend:local}
     depends_on:
       backend:
         condition: service_healthy

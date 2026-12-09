@@ -140,6 +140,42 @@ Criterio: la última versión estable con soporte que sea compatible con la apli
   El build multi-stage evita que lleguen a la imagen final, porque solo se copia el resultado de `npm run build`. Igual se recomienda al equipo de desarrollo eliminarlos: suman superficie de ataque y tiempo de instalación en cada build.
 - **Python 3.10 sin soporte.** Ver [Versiones](#versiones).
 
+## Desplegado en una EC2 (demo)
+
+La aplicación corre en la misma EC2 de la Prueba 3 (`t3.micro`, `us-east-1`), en http://54.236.97.25:3000. El puerto está restringido a mi IP en el security group: la app usa un usuario de prueba con credenciales públicas (`test@admin.com` / `12345678`), así que abrirlo a todo internet dejaría la app y sus datos a disposición de cualquiera. Si hace falta mostrarla, se habilita la IP de quien la revisa.
+
+**Cómo se desplegó.** El servidor nunca buildea, igual que en la Prueba 3: tiene 1 GiB de RAM y el build de React no entra. Las imágenes se buildean en local y se publican en Docker Hub con el SHA del commit como tag, y la EC2 solo las baja.
+
+1. El compose elige la imagen con una variable que en local cae en el nombre de siempre, así sigue siendo un único `docker-compose.yml`:
+
+   ```yaml
+   image: ${BACKEND_IMAGE:-craftech-backend:local}
+   ```
+
+2. Build y push desde la raíz de `prueba-2/`:
+
+   ```bash
+   TAG=$(git rev-parse HEAD)
+   export BACKEND_IMAGE=<usuario>/miranda-craftech-backend:$TAG
+   export FRONTEND_IMAGE=<usuario>/miranda-craftech-frontend:$TAG
+   docker compose build
+   docker compose push backend frontend
+   ```
+
+3. Un `.env` de producción armado fuera del repositorio, con una contraseña y una `SECRET_KEY` generadas en el momento (`openssl rand`), la IP pública en `DJANGO_ALLOWED_HOSTS` y las dos variables de imagen.
+4. En el servidor, una carpeta `/opt/prueba2` del usuario `deploy`, con el compose y el `.env` (permisos `600`):
+
+   ```bash
+   docker compose pull
+   docker compose up -d --no-build --wait
+   ```
+
+**Por qué un registry y no `docker save`.** Se evaluó exportar las imágenes con `docker save`, comprimirlas y copiarlas por SSH. Funciona, pero el registry deja cada versión identificada por su tag, el servidor la baja con un comando y cualquiera puede repetir el proceso sin un archivo que solo existe en mi máquina.
+
+**Por qué no un pipeline como en la Prueba 3.** El objetivo de esta prueba es el deployment dockerizado; el CI/CD se demuestra en la Prueba 3. Un workflow que buildee y publique estas dos imágenes queda como mejora.
+
+**Recursos.** Con la app corriendo, la instancia usa unos 600 MiB de los 909 disponibles, más los dos nginx de la Prueba 3; el swap de 2 GiB queda como margen. En un entorno real la base iría en RDS y cada servicio en ECS, como se describe en la sección siguiente.
+
 ## Cómo desplegarlo en AWS
 
 Propuesta con servicios administrados, para no operar servidores ni la base de datos:
