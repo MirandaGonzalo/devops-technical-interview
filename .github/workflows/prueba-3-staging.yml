@@ -31,7 +31,7 @@ jobs:
       - name: Resolver la imagen de develop con el mismo prueba-3/
         id: resolve
         run: |
-          SHA=$(.github/scripts/resolve-prueba3-image.sh HEAD)
+          SHA=$(bash .github/scripts/resolve-prueba3-image.sh HEAD)
           echo "Imagen a desplegar: $REPOSITORY:$SHA"
           if ! docker buildx imagetools inspect "$REPOSITORY:$SHA" > /dev/null; then
             echo "::error::$REPOSITORY:$SHA no existe en Docker Hub. ¿Pasó el CI de develop?"
