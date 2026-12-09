@@ -45,7 +45,7 @@ jobs:
               echo "::error::El tag $VERSION no existe en el repo"
               exit 1
             fi
-            SHA=$(.github/scripts/resolve-prueba3-image.sh "refs/tags/$VERSION")
+            SHA=$(bash .github/scripts/resolve-prueba3-image.sh "refs/tags/$VERSION")
           else
             echo "::error::Versión inválida: usar un SHA completo o un tag prueba3-vX.Y.Z"
             exit 1
