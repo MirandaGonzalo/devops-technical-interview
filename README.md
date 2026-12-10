@@ -48,11 +48,13 @@ Usé IA para generar e iterar la implementación y como revisor independiente. L
 
 **Herramientas:**
 
-- **Claude** (claude.ai, app de escritorio): análisis de la consigna y de mi solución de una postulación anterior, e implementación iterativa de las tres pruebas (Dockerfiles, docker-compose, nginx, workflows de CI/CD, scripts de deploy, diagrama de arquitectura y documentación). Accedía a los archivos del repositorio mediante el conector de la app de escritorio; la configuración de AWS y de GitHub la hice yo siguiendo sus indicaciones.
-- **Claude Code:** aplicar las decisiones tomadas sobre la revisión, validar el stack de punta a punta y documentar.
+- **Claude** (claude.ai, app de escritorio): análisis de la consigna y de mi solución de una postulación anterior, e implementación iterativa de las tres pruebas (Dockerfiles, docker-compose, nginx, workflows de CI/CD, scripts de deploy, manifests de Kubernetes, diagrama de arquitectura y documentación). Accedía a los archivos del repositorio mediante el conector de la app de escritorio; la configuración de AWS y de GitHub la hice yo siguiendo sus indicaciones.
+- **Claude Code:** aplicar las decisiones sobre cada revisión, validar con herramientas (shellcheck, actionlint, pruebas contra Docker Hub) y documentar.
 - **Subagente propio `devops-reviewer`** ([.claude/agents/devops-reviewer.md](.claude/agents/devops-reviewer.md)): revisión independiente contra la consigna; no modifica archivos.
 - **Reglas de proyecto** ([CLAUDE.md](CLAUDE.md)): convenciones que la IA tiene que respetar.
 
-**MCPs:** el conector de archivos de la app de escritorio de Claude (para leer y escribir en el repositorio) y búsqueda web (para verificar versiones y ciclos de soporte en las fuentes oficiales).
+**MCPs y herramientas externas:** el conector de archivos de la app de escritorio de Claude (para leer y escribir en el repositorio), búsqueda y lectura web (para verificar versiones, ciclos de soporte y documentación oficial) y `act` (para correr GitHub Actions localmente).
+
+**Dónde intervino la IA y dónde yo:** la IA propuso e implementó; yo probé cada cambio en mi máquina, en GitHub y en AWS, diagnostiqué los fallos con los logs y decidí qué aplicar. Kubernetes es la excepción: no tenía experiencia práctica, así que la implementación fue de la IA y mi trabajo fue entenderla, ejecutarla y validarla. Los errores que cometió la IA y cómo se detectaron están registrados en `docs/ai-usage.md` (por ejemplo, las entradas 8, 15, 19 y 21).
 
 **Conceptos aplicados:** ver [docs/ai-usage.md](docs/ai-usage.md#conceptos-aplicados).
