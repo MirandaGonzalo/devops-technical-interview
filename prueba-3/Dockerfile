@@ -1,4 +1,4 @@
-FROM nginxinc/nginx-unprivileged:1.30-alpine
+FROM nginxinc/nginx-unprivileged:latest
 
 ARG APP_VERSION=dev
 
