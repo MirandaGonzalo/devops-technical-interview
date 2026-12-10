@@ -190,6 +190,75 @@ Propuesta con servicios administrados, para no operar servidores ni la base de d
 
 **Migraciones en un deploy real.** Hoy el entrypoint corre `migrate` antes de levantar gunicorn. Con una sola réplica, como en este compose, es seguro. En ECS, con dos o más tareas que arrancan a la vez, cada una correría `migrate` en paralelo: Django no toma un lock global, así que dos tareas pueden intentar aplicar la misma migración y una falla (por ejemplo, con *relation already exists*) y queda reiniciándose. Por eso en ECS se saca `migrate` del entrypoint y se corre una sola vez como tarea previa (`aws ecs run-task` con la misma task definition y el comando `migrate`); recién si termina bien se actualiza el servicio.
 
+
+## Desafío adicional: Kubernetes con kind
+
+La misma aplicación corre en un cluster de Kubernetes local con **kind** (*Kubernetes in Docker*), y se levanta con un solo comando. Los manifests están en [`k8s/`](k8s/).
+
+> Esta parte la implementó la IA de punta a punta. Mi trabajo fue entender la estructura, ejecutarla, validar que funcione y poder justificar cada decisión (ver [`docs/ai-usage.md`](../docs/ai-usage.md)).
+
+### Requisitos
+
+- Docker Desktop corriendo (trae `kubectl`), con **cgroup v2**: las versiones recientes de Kubernetes no arrancan sobre cgroup v1. Se verifica con `docker info --format '{{.CgroupVersion}}'`, que tiene que devolver `2`. En Docker Desktop con WSL2, si devuelve `1`: agregar `kernelCommandLine = cgroup_no_v1=all` en la sección `[wsl2]` de `%UserProfile%\.wslconfig`, correr `wsl --shutdown` y volver a abrir Docker. `up.sh` lo verifica antes de crear el cluster.
+- [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation). En Windows: `winget install Kubernetes.kind`.
+- El `.env` de la Prueba 2 (`cp .env.example .env`): de ahí se toman el usuario y la contraseña de la base y la `SECRET_KEY`.
+- El puerto 8081 libre.
+
+### Cómo levantarlo
+
+```bash
+./prueba-2/k8s/up.sh
+```
+
+El script crea el cluster, instala el ingress controller, buildea las dos imágenes y las carga en el cluster, crea el Secret a partir del `.env`, levanta Postgres, corre las migraciones, levanta el backend y el frontend y espera a que todo esté listo. Al final queda en **http://localhost:8081** (usuario `test@admin.com` / `12345678`). Se puede volver a correr: reutiliza el cluster y aplica los cambios.
+
+Para borrar todo, incluido el volumen de la base:
+
+```bash
+./prueba-2/k8s/down.sh
+```
+
+Para revisar el estado: `kubectl -n craftech get pods,svc,ingress` y `kubectl -n craftech logs deployment/backend`.
+
+### Estructura de los manifests
+
+| Archivo | Recursos | Por qué |
+|---|---|---|
+| `kind-config.yaml` | Cluster de un nodo | Publica el puerto 80 del nodo en el 8081 de la máquina, donde escucha el ingress controller |
+| `namespace.yaml` | Namespace `craftech` | Aísla los recursos de la aplicación del resto del cluster |
+| `configmap.yaml` | ConfigMap `app-config` | La configuración no sensible (`DEBUG`, `SQL_HOST`, `DJANGO_ALLOWED_HOSTS`) |
+| *(creado por `up.sh`)* | Secret `app-secrets` | Usuario y contraseña de la base y `SECRET_KEY`, tomados del `.env`: los secretos no se versionan |
+| `postgres.yaml` | StatefulSet `db` + Service headless + volumen | Una base necesita un disco propio que sobreviva al pod; el StatefulSet le da identidad y volumen estables (`db-data-db-0`) |
+| `migrate-job.yaml` | Job `migrate` | Corre `migrate` y `loaddata` una sola vez, antes del backend |
+| `backend.yaml` | Deployment (2 réplicas) + Service | gunicorn, sin pasar por `entrypoint.sh` |
+| `frontend.yaml` | Deployment (2 réplicas) + Service | nginx con el build de React y el proxy de `/api/` |
+| `ingress.yaml` | IngressClass + Ingress | Única entrada al cluster, hacia el frontend |
+
+Un archivo por componente, con su Service al lado, para que cada pieza se lea y se cambie por separado. Los nombres de los Services (`db`, `backend`) son los mismos hosts que en Compose, así que ni la app ni el `nginx.conf` cambian.
+
+### Decisiones
+
+- **Migraciones en un Job y no en el entrypoint.** Con dos réplicas del backend, el `entrypoint.sh` correría `migrate` dos veces en paralelo (ver *Migraciones en un deploy real*). El Job corre una sola vez; recién cuando termina bien se levanta el backend, que reemplaza el `ENTRYPOINT` de la imagen con `command: ["gunicorn"]`. La imagen es la misma que en Compose.
+- **Dos réplicas del backend y del frontend.** Muestran que el diseño funciona con más de una copia: el Service reparte entre ellas y, si una se cae, la otra sigue atendiendo. Postgres queda en una sola réplica, porque replicar una base no es cuestión de subir el número.
+- **Probes en lugar de healthchecks.** La *readiness* decide si un pod recibe tráfico (el Service no le manda pedidos hasta que pasa); la *liveness* reinicia el contenedor si deja de responder. Son el equivalente de `healthcheck` + `depends_on` de Compose, separados en dos preguntas.
+- **Usuario no root forzado por el cluster.** `runAsNonRoot` con el uid de cada imagen (1000 el backend, 101 nginx): si alguien cambiara la imagen para correr como root, Kubernetes no la levanta.
+- **Requests y limits.** Cada contenedor declara lo que necesita (para que el scheduler sepa dónde ubicarlo) y un techo de memoria (para que un pod no se coma el nodo).
+- **Imágenes cargadas con `kind load` y no desde un registry.** El cluster es local: `up.sh` buildea y carga las imágenes en el nodo, sin publicarlas. En un cluster real se bajarían de ECR o Docker Hub por SHA, como en la Prueba 3.
+- **Contour como ingress controller, no ingress-nginx.** ingress-nginx, el controller más usado en tutoriales, fue retirado por el proyecto Kubernetes en marzo de 2026 y ya no recibe parches de seguridad. Contour es un proyecto de la CNCF mantenido, funciona con el recurso `Ingress` estándar y se instala con un manifest de versión fijada. El paso siguiente sería migrar a Gateway API, el reemplazo moderno de `Ingress`, que Contour también soporta.
+
+### Variables de entorno y secretos en un ambiente real
+
+Acá el Secret se crea desde el `.env` local para que el cluster se levante sin pasos manuales. Un Secret de Kubernetes solo está codificado en base64, no cifrado: cualquiera con permiso de lectura en el namespace lo ve. En un ambiente real:
+
+- Los secretos vivirían en **AWS Secrets Manager** y llegarían al cluster con **External Secrets Operator** (que los sincroniza como Secrets) o con el **Secrets Store CSI Driver** (que los monta como archivos), sin pasar nunca por el repositorio.
+- El acceso a los Secrets se limitaría con **RBAC** y se activaría el **cifrado en reposo** de etcd (en EKS, con una clave de KMS).
+- La configuración no sensible seguiría en ConfigMaps, con un overlay por ambiente (por ejemplo con Kustomize) para cambiar valores como `DJANGO_ALLOWED_HOSTS` sin duplicar los manifests.
+
+### Limitaciones
+
+- Postgres corre dentro del cluster con un volumen local: sirve para desarrollo. En producción la base iría en RDS y el cluster solo tendría la aplicación.
+- La imagen del nodo de kind la fija la versión de kind instalada.
+- El cluster ocupa unos 2 GB de disco (la imagen del nodo, Contour y las imágenes de la app). `down.sh` borra el cluster; la imagen del nodo queda en Docker hasta borrarla con `docker image rm`.
 ---
 
 [← Volver al README principal](../README.md)

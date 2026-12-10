@@ -1,0 +1,27 @@
+# La IngressClass le dice a Kubernetes qué controller atiende los Ingress de clase "contour".
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: contour
+spec:
+  controller: projectcontour.io/ingress-controller
+---
+# Única entrada al cluster: todo va al frontend, y nginx reenvía /api/ al backend,
+# igual que en Compose. Contour (ingress controller) lee este recurso y configura Envoy.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: craftech
+  namespace: craftech
+spec:
+  ingressClassName: contour
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 8080
