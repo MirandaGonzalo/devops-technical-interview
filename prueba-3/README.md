@@ -186,6 +186,21 @@ La clave de deploy se genera aparte, sin passphrase porque la usa GitHub Actions
 - **Quién puede crear releases:** cualquiera con permiso de escritura puede pushear un tag `prueba3-v*`. Con un solo autor no hace falta más; en un equipo se agregaría un ruleset de tags, además de la aprobación de producción que ya existe.
 - **CD pull-based (por ejemplo, Watchtower) descartado:** sigue un tag móvil (`latest`), lo que choca con desplegar cada ambiente por un SHA conocido y con la aprobación manual de producción.
 
+
+## Validaciones: el pipeline en rojo
+
+Un pipeline que nunca falla no demuestra nada. Para comprobar que cada validación frena lo que tiene que frenar, se rompió a propósito una cosa por vez. Las cuatro primeras se hicieron en pull requests de ramas `test/*` que se cerraron sin mergear, y el tag se borró después: los runs quedan en el historial de Actions, pero nada de eso llegó a `develop`, a `main` ni a Docker Hub.
+
+| Qué se rompió | Qué lo detectó | Resultado | Run |
+|---|---|---|---|
+| Imagen base con tag `latest` en el Dockerfile | hadolint (regla DL3007) | Falla el lint; el build no llega a correr | [48656329583](https://github.com/MirandaGonzalo/devops-technical-interview/actions/runs/48656329583) |
+| `version.txt` con un valor fijo en lugar del SHA | Smoke test | El lint y el build pasan, pero la imagen no hace lo que debe y no se publica | [48656941973](https://github.com/MirandaGonzalo/devops-technical-interview/actions/runs/48656941973) |
+| Una variable sin comillas en `deploy.sh` | shellcheck (regla SC2086) | Falla el lint; el script que corre en el servidor también se revisa | [48657350189](https://github.com/MirandaGonzalo/devops-technical-interview/actions/runs/48657350189) |
+| Tag de release `prueba3-v1.2`, sin el número de parche | Validación del formato del tag | Falla antes del retag; producción no se toca ni se pide aprobación | [48657556348](https://github.com/MirandaGonzalo/devops-technical-interview/actions/runs/48657556348) |
+| Rollback a `latest` | Validación del input del rollback | Falla antes de tocar el servidor: `latest` nunca se despliega | [48657792432](https://github.com/MirandaGonzalo/devops-technical-interview/actions/runs/48657792432) |
+
+El caso más interesante es el del smoke test: el Dockerfile es válido y la imagen buildea, pero no sirve la versión correcta, y el pipeline lo detecta antes de publicarla. Sin ese paso, una imagen rota habría llegado a Docker Hub y de ahí a staging.
+
 ---
 
 [← Volver al README principal](../README.md)
