@@ -1,0 +1,14 @@
+# Configuración no sensible. Los secretos (usuario y contraseña de la base, SECRET_KEY)
+# van en el Secret app-secrets, que up.sh crea a partir del .env.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: craftech
+data:
+  POSTGRES_DB: core
+  SQL_ENGINE: django.db.backends.postgresql
+  SQL_HOST: db
+  SQL_PORT: "5432"
+  DEBUG: "0"
+  DJANGO_ALLOWED_HOSTS: localhost 127.0.0.1

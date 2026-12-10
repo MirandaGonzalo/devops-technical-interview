@@ -1,0 +1,49 @@
+# Las migraciones corren una sola vez, antes de levantar el backend.
+# En Compose las hace el entrypoint de cada contenedor; con varias réplicas eso correría
+# migrate en paralelo, así que en Kubernetes se separan en un Job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: craftech
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: craftech-backend:local
+          imagePullPolicy: IfNotPresent
+          # command reemplaza el ENTRYPOINT de la imagen (entrypoint.sh)
+          command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py loaddata initial_data.json"]
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            - name: SQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: POSTGRES_DB
+            - name: SQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: POSTGRES_USER
+            - name: SQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: POSTGRES_PASSWORD
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: SECRET_KEY
