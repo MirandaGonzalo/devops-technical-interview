@@ -37,7 +37,7 @@ case "$ENVIRONMENT" in
     ;;
 esac
 
-cd "/opt/prueba3/$ENVIRONMENT"
+cd /opt/prueba3/$ENVIRONMENT
 
 write_env() {
   cat > .env <<ENV
