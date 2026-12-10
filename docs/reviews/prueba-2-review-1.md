@@ -1,5 +1,7 @@
 # Revisión 1 — Prueba 2 (Django + React con docker-compose)
 
+> Los números de línea de esta revisión corresponden a los archivos al momento de revisarlos; muchos cambiaron después.
+
 - **Fecha:** 2026-12-05
 - **Revisor:** subagente `devops-reviewer` ([.claude/agents/devops-reviewer.md](../../.claude/agents/devops-reviewer.md))
 - **Commit revisado:** `ddcb64f` (rama `develop`)

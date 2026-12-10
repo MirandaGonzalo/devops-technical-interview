@@ -15,8 +15,8 @@ Solo el frontend publica un puerto en el host. El backend y Postgres quedan acce
 Requisitos: Docker con el plugin Compose v2 (`docker compose`) y Git.
 
 ```bash
-git clone <url-del-repositorio>
-cd <repositorio>/prueba-2
+git clone https://github.com/MirandaGonzalo/devops-technical-interview.git
+cd devops-technical-interview/prueba-2
 cp .env.example .env
 docker compose up --build -d
 ```
@@ -155,6 +155,7 @@ La aplicación corre en la misma EC2 de la Prueba 3 (`t3.micro`, `us-east-1`), e
 2. Build y push desde la raíz de `prueba-2/`:
 
    ```bash
+   docker login -u <usuario>
    TAG=$(git rev-parse HEAD)
    export BACKEND_IMAGE=<usuario>/miranda-craftech-backend:$TAG
    export FRONTEND_IMAGE=<usuario>/miranda-craftech-frontend:$TAG
@@ -162,8 +163,17 @@ La aplicación corre en la misma EC2 de la Prueba 3 (`t3.micro`, `us-east-1`), e
    docker compose push backend frontend
    ```
 
+   La instancia es x86_64: si se buildea en una máquina ARM (por ejemplo, una Mac con Apple Silicon), hay que agregar `DOCKER_DEFAULT_PLATFORM=linux/amd64` antes del build.
+
 3. Un `.env` de producción armado fuera del repositorio, con una contraseña y una `SECRET_KEY` generadas en el momento (`openssl rand`), la IP pública en `DJANGO_ALLOWED_HOSTS` y las dos variables de imagen.
-4. En el servidor, una carpeta `/opt/prueba2` del usuario `deploy`, con el compose y el `.env` (permisos `600`):
+4. En el servidor, una carpeta `/opt/prueba2` del usuario `deploy`, con el compose y el `.env` (permisos `600`), copiados por SSH:
+
+   ```bash
+   scp docker-compose.yml deploy@<ip>:/opt/prueba2/
+   scp <ruta-del-env-de-produccion> deploy@<ip>:/opt/prueba2/.env
+   ```
+
+   Y en el servidor:
 
    ```bash
    docker compose pull
@@ -189,7 +199,6 @@ Propuesta con servicios administrados, para no operar servidores ni la base de d
    - **Alternativa:** una regla del ALB envía `/api/*` directo al servicio del backend y el resto al frontend. Así nginx deja de hacer de proxy.
 
 **Migraciones en un deploy real.** Hoy el entrypoint corre `migrate` antes de levantar gunicorn. Con una sola réplica, como en este compose, es seguro. En ECS, con dos o más tareas que arrancan a la vez, cada una correría `migrate` en paralelo: Django no toma un lock global, así que dos tareas pueden intentar aplicar la misma migración y una falla (por ejemplo, con *relation already exists*) y queda reiniciándose. Por eso en ECS se saca `migrate` del entrypoint y se corre una sola vez como tarea previa (`aws ecs run-task` con la misma task definition y el comando `migrate`); recién si termina bien se actualiza el servicio.
-
 
 ## Desafío adicional: Kubernetes con kind
 
@@ -266,6 +275,7 @@ Acá el Secret se crea desde el `.env` local para que el cluster se levante sin 
 - Las imágenes usan el tag fijo `:local`, así que Kubernetes no detecta que cambiaron: por eso `up.sh` reinicia los Deployments en cada corrida. En un cluster real cada build tendría su propio tag (el SHA) y el cambio de tag dispararía el rolling update.
 - `POSTGRES_DB` está definido en el ConfigMap y también en el `.env` que usa Compose; si se cambia, hay que cambiarlo en los dos.
 - El cluster ocupa unos 2 GB de disco (la imagen del nodo, Contour y las imágenes de la app). `down.sh` borra el cluster; la imagen del nodo queda en Docker hasta borrarla con `docker image rm`.
+
 ---
 
 [← Volver al README principal](../README.md)
