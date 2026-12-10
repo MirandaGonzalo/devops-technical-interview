@@ -18,8 +18,13 @@ for tool in docker kind kubectl; do
   fi
 done
 
+if ! docker info > /dev/null 2>&1; then
+  echo "Docker no responde: abrí Docker Desktop (o iniciá el servicio) y volvé a correr el script." >&2
+  exit 1
+fi
+
 # Las versiones recientes de Kubernetes no arrancan sobre cgroup v1: el apiserver nunca levanta.
-if [ "$(docker info --format '{{.CgroupVersion}}' 2> /dev/null)" != "2" ]; then
+if [ "$(docker info --format '{{.CgroupVersion}}')" != "2" ]; then
   echo "Docker está usando cgroup v1 y Kubernetes necesita cgroup v2." >&2
   echo "En Docker Desktop con WSL2: agregar 'kernelCommandLine = cgroup_no_v1=all' en la" >&2
   echo "sección [wsl2] de %UserProfile%\.wslconfig, correr 'wsl --shutdown' y reabrir Docker." >&2
@@ -46,7 +51,7 @@ POSTGRES_PASSWORD=$(env_value POSTGRES_PASSWORD)
 SECRET_KEY=$(env_value SECRET_KEY)
 
 echo "==> 1/7 Cluster kind '$CLUSTER'"
-if kind get clusters | grep -qx "$CLUSTER"; then
+if grep -qx "$CLUSTER" <<< "$(kind get clusters 2> /dev/null)"; then
   echo "    Ya existe, se reutiliza"
 else
   kind create cluster --config kind-config.yaml
@@ -69,7 +74,7 @@ kubectl -n "$NAMESPACE" create secret generic app-secrets \
   --from-literal=POSTGRES_USER="$POSTGRES_USER" \
   --from-literal=POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
   --from-literal=SECRET_KEY="$SECRET_KEY" \
-  --dry-run=client -o yaml | kubectl apply -f -
+  --dry-run=client -o yaml | kubectl apply --server-side -f -
 
 echo "==> 5/7 Postgres"
 kubectl apply -f postgres.yaml
@@ -78,8 +83,21 @@ kubectl -n "$NAMESPACE" rollout status statefulset/db --timeout=300s
 echo "==> 6/7 Migraciones (Job)"
 kubectl -n "$NAMESPACE" delete job migrate --ignore-not-found
 kubectl apply -f migrate-job.yaml
-if ! kubectl -n "$NAMESPACE" wait --for=condition=complete job/migrate --timeout=300s; then
-  echo "Las migraciones fallaron. Logs del Job:" >&2
+# Espera a que el Job termine bien o falle, sin esperar el timeout completo si falla
+JOB_STATUS=""
+for _ in $(seq 1 60); do
+  if [ "$(kubectl -n "$NAMESPACE" get job migrate -o jsonpath='{.status.succeeded}')" = "1" ]; then
+    JOB_STATUS=ok
+    break
+  fi
+  if [ "$(kubectl -n "$NAMESPACE" get job migrate -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}')" = "True" ]; then
+    JOB_STATUS=failed
+    break
+  fi
+  sleep 5
+done
+if [ "$JOB_STATUS" != ok ]; then
+  echo "Las migraciones fallaron o no terminaron en 5 minutos. Logs del Job:" >&2
   kubectl -n "$NAMESPACE" logs job/migrate --tail=50 >&2 || true
   exit 1
 fi

@@ -199,18 +199,22 @@ La misma aplicación corre en un cluster de Kubernetes local con **kind** (*Kube
 
 ### Requisitos
 
-- Docker Desktop corriendo (trae `kubectl`), con **cgroup v2**: las versiones recientes de Kubernetes no arrancan sobre cgroup v1. Se verifica con `docker info --format '{{.CgroupVersion}}'`, que tiene que devolver `2`. En Docker Desktop con WSL2, si devuelve `1`: agregar `kernelCommandLine = cgroup_no_v1=all` en la sección `[wsl2]` de `%UserProfile%\.wslconfig`, correr `wsl --shutdown` y volver a abrir Docker. `up.sh` lo verifica antes de crear el cluster.
+- Docker corriendo, con **cgroup v2**: las versiones recientes de Kubernetes no arrancan sobre cgroup v1. Se verifica con `docker info --format '{{.CgroupVersion}}'`, que tiene que devolver `2`. En Docker Desktop con WSL2, si devuelve `1`: agregar `kernelCommandLine = cgroup_no_v1=all` en la sección `[wsl2]` de `%UserProfile%\.wslconfig`, correr `wsl --shutdown` y volver a abrir Docker. `up.sh` lo verifica antes de crear el cluster.
 - [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation). En Windows: `winget install Kubernetes.kind`.
-- El `.env` de la Prueba 2 (`cp .env.example .env`): de ahí se toman el usuario y la contraseña de la base y la `SECRET_KEY`.
+- [kubectl](https://kubernetes.io/docs/tasks/tools/), en una versión cercana a la del cluster (como máximo una versión menor de diferencia). En Windows: `winget install Kubernetes.kubectl`. El que trae Docker Desktop puede estar desactualizado: `kubectl version --client` muestra cuál se está usando.
+- El `.env` de la Prueba 2 (`cp prueba-2/.env.example prueba-2/.env` desde la raíz): de ahí se toman el usuario y la contraseña de la base y la `SECRET_KEY`.
+- Probado con kind v0.33.0, que crea un cluster de Kubernetes 1.37. Con otra versión de kind cambia la versión de Kubernetes del nodo.
 - El puerto 8081 libre.
 
 ### Cómo levantarlo
+
+Desde la raíz del repositorio (en Windows, con Git Bash):
 
 ```bash
 ./prueba-2/k8s/up.sh
 ```
 
-El script crea el cluster, instala el ingress controller, buildea las dos imágenes y las carga en el cluster, crea el Secret a partir del `.env`, levanta Postgres, corre las migraciones, levanta el backend y el frontend y espera a que todo esté listo. Al final queda en **http://localhost:8081** (usuario `test@admin.com` / `12345678`). Se puede volver a correr: reutiliza el cluster y aplica los cambios.
+El script crea el cluster, instala el ingress controller, buildea las dos imágenes y las carga en el cluster, crea el Secret a partir del `.env`, levanta Postgres, corre las migraciones, levanta el backend y el frontend y espera a que todo esté listo. Al final queda en **http://localhost:8081** (usuario `test@admin.com` / `12345678`). Se puede volver a correr: reutiliza el cluster y aplica los cambios. La excepción son las credenciales de la base: Postgres solo las lee al crear el volumen, así que si cambiás la contraseña en el `.env` hay que correr `down.sh` y después `up.sh`.
 
 Para borrar todo, incluido el volumen de la base:
 
@@ -232,16 +236,17 @@ Para revisar el estado: `kubectl -n craftech get pods,svc,ingress` y `kubectl -n
 | `migrate-job.yaml` | Job `migrate` | Corre `migrate` y `loaddata` una sola vez, antes del backend |
 | `backend.yaml` | Deployment (2 réplicas) + Service | gunicorn, sin pasar por `entrypoint.sh` |
 | `frontend.yaml` | Deployment (2 réplicas) + Service | nginx con el build de React y el proxy de `/api/` |
-| `ingress.yaml` | IngressClass + Ingress | Única entrada al cluster, hacia el frontend |
+| `ingress.yaml` | IngressClass + Ingress | Única entrada al cluster, hacia el frontend (ver *Un solo Ingress*) |
 
 Un archivo por componente, con su Service al lado, para que cada pieza se lea y se cambie por separado. Los nombres de los Services (`db`, `backend`) son los mismos hosts que en Compose, así que ni la app ni el `nginx.conf` cambian.
 
 ### Decisiones
 
 - **Migraciones en un Job y no en el entrypoint.** Con dos réplicas del backend, el `entrypoint.sh` correría `migrate` dos veces en paralelo (ver *Migraciones en un deploy real*). El Job corre una sola vez; recién cuando termina bien se levanta el backend, que reemplaza el `ENTRYPOINT` de la imagen con `command: ["gunicorn"]`. La imagen es la misma que en Compose.
+- **Un solo Ingress, hacia el frontend.** La consigna habla de un Ingress por servicio, pero acá no todos los servicios tienen que ser accesibles desde afuera. El backend se publica a través de nginx, que reenvía `/api/` al Service `backend`, igual que en Compose y que en la arquitectura de AWS de la Prueba 1; y la base nunca se expone. Una regla `/api` en el Ingress duplicaría ese ruteo en dos lugares.
 - **Dos réplicas del backend y del frontend.** Muestran que el diseño funciona con más de una copia: el Service reparte entre ellas y, si una se cae, la otra sigue atendiendo. Postgres queda en una sola réplica, porque replicar una base no es cuestión de subir el número.
 - **Probes en lugar de healthchecks.** La *readiness* decide si un pod recibe tráfico (el Service no le manda pedidos hasta que pasa); la *liveness* reinicia el contenedor si deja de responder. Son el equivalente de `healthcheck` + `depends_on` de Compose, separados en dos preguntas.
-- **Usuario no root forzado por el cluster.** `runAsNonRoot` con el uid de cada imagen (1000 el backend, 101 nginx): si alguien cambiara la imagen para correr como root, Kubernetes no la levanta.
+- **Usuario no root forzado por el cluster.** `runAsNonRoot` con el uid de cada imagen (1000 el backend, 101 nginx): si alguien cambiara la imagen para correr como root, Kubernetes no la levanta. Además, los contenedores pierden todas las capabilities de Linux (`drop: ALL`) y usan el perfil seccomp por defecto del runtime, que bloquea llamadas al sistema que la app no necesita.
 - **Requests y limits.** Cada contenedor declara lo que necesita (para que el scheduler sepa dónde ubicarlo) y un techo de memoria (para que un pod no se coma el nodo).
 - **Imágenes cargadas con `kind load` y no desde un registry.** El cluster es local: `up.sh` buildea y carga las imágenes en el nodo, sin publicarlas. En un cluster real se bajarían de ECR o Docker Hub por SHA, como en la Prueba 3.
 - **Contour como ingress controller, no ingress-nginx.** ingress-nginx, el controller más usado en tutoriales, fue retirado por el proyecto Kubernetes en marzo de 2026 y ya no recibe parches de seguridad. Contour es un proyecto de la CNCF mantenido, funciona con el recurso `Ingress` estándar y se instala con un manifest de versión fijada. El paso siguiente sería migrar a Gateway API, el reemplazo moderno de `Ingress`, que Contour también soporta.
@@ -258,6 +263,8 @@ Acá el Secret se crea desde el `.env` local para que el cluster se levante sin 
 
 - Postgres corre dentro del cluster con un volumen local: sirve para desarrollo. En producción la base iría en RDS y el cluster solo tendría la aplicación.
 - La imagen del nodo de kind la fija la versión de kind instalada.
+- Las imágenes usan el tag fijo `:local`, así que Kubernetes no detecta que cambiaron: por eso `up.sh` reinicia los Deployments en cada corrida. En un cluster real cada build tendría su propio tag (el SHA) y el cambio de tag dispararía el rolling update.
+- `POSTGRES_DB` está definido en el ConfigMap y también en el `.env` que usa Compose; si se cambia, hay que cambiarlo en los dos.
 - El cluster ocupa unos 2 GB de disco (la imagen del nodo, Contour y las imágenes de la app). `down.sh` borra el cluster; la imagen del nodo queda en Docker hasta borrarla con `docker image rm`.
 ---
 
