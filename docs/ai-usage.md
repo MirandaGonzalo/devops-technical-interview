@@ -2,10 +2,12 @@
 
 Herramientas:
 
-- **Claude** (claude.ai, app de escritorio): análisis de la consigna y de mi solución de una postulación anterior, e implementación iterativa de la Prueba 2 (Dockerfiles, docker-compose, nginx, entrypoint y primera versión de la documentación). Accedía a los archivos del repositorio mediante el conector de la app de escritorio.
-- **Claude Code:** aplicar las decisiones tomadas sobre la revisión, validar el stack de punta a punta y documentar.
+- **Claude** (claude.ai, app de escritorio): análisis de la consigna y de mi solución de una postulación anterior, e implementación iterativa de las tres pruebas: Dockerfiles, docker-compose, nginx, el diagrama de la Prueba 1, los workflows de CI/CD, los scripts de deploy, los manifests de Kubernetes y la documentación. Leía y escribía los archivos del repositorio mediante el conector de la app de escritorio; los comandos de git, la consola de AWS, la configuración de GitHub y Docker Hub y las pruebas en mi máquina los hice yo, siguiendo sus indicaciones.
+- **Claude Code:** aplicar las decisiones sobre cada revisión, validar con herramientas (`docker compose config`, shellcheck, actionlint, pruebas contra Docker Hub) y documentar.
 - **Subagente propio `devops-reviewer`** (`.claude/agents/devops-reviewer.md`): revisión independiente contra la consigna; no modifica archivos.
 - **Reglas de proyecto** (`CLAUDE.md`): convenciones que la IA tiene que respetar.
+
+**MCPs y herramientas externas:** el conector de archivos de la app de escritorio de Claude (lectura y escritura en el repositorio), búsqueda y lectura web (para verificar versiones, ciclos de soporte y documentación oficial: por ejemplo, el retiro de ingress-nginx y la versión vigente de Contour) y `act` para correr GitHub Actions localmente.
 
 Formato de cada entrada: qué pedí → qué propuso la IA → qué decidí y por qué.
 
@@ -94,6 +96,46 @@ No aplicar:
 Agregá una entrada a docs/ai-usage.md con estas decisiones y su porqué. No hagas commit: lo reviso yo antes.
 ```
 
+#### Revisión del CD de la Prueba 3
+
+```text
+Usá el subagente devops-reviewer para revisar el CD de la Prueba 3, que ya está implementado, desplegado y probado de punta a punta.
+
+Alcance: los workflows prueba-3-deploy.yml (reutilizable), prueba-3-staging.yml, prueba-3-release.yml y prueba-3-rollback.yml; .github/scripts/resolve-prueba3-image.sh; prueba-3/deploy.sh y prueba-3/docker-compose.yml; los cambios en prueba-3-ci.yml; y la sección de la Prueba 3 del README.
+
+Revisalo contra la consigna (pipeline disparado por cambios en el index.html que buildee y actualice el servicio; staging, producción por tag, tags únicos y rollback), contra CLAUDE.md y contra la revisión anterior del CI, para verificar que los puntos marcados "para el CD" quedaron resueltos.
+
+Decisiones ya tomadas (cuestionalas solo si ves un problema concreto): resolución de la imagen por contenido, SSH nativo en lugar de appleboy/ssh-action, una sola EC2 con el puerto 22 abierto y el usuario deploy en el grupo docker, documentados como trade-offs.
+
+Prioridades: bugs que rompan un deploy o un rollback, seguridad, casos borde de deploy.sh y del script de resolución, y si el README alcanza para replicar el entorno en una máquina limpia.
+
+No modifiques archivos. Guardá la revisión en docs/reviews/prueba-3-cd-review-1.md.
+```
+
+#### Verificación de las correcciones (Claude Code)
+
+```text
+Ya decidí y apliqué los hallazgos de la revisión del CD. Los cambios están sin commitear. Necesito que:
+1. Revises el diff contra cada hallazgo y me confirmes que cada uno quedó resuelto como dice la tabla de estado, o me marques lo que no.
+2. Corras shellcheck sobre los scripts y actionlint sobre los workflows.
+3. Me digas si alguno de los cambios introduce un problema nuevo: en particular el bucle de reintento de staging, la comparación de manifests en el release y la validación de argumentos en deploy.sh.
+No modifiques archivos ni commitees: solo reportá.
+```
+
+Esta verificación encontró que dos de las correcciones aplicadas no funcionaban (entrada 21).
+
+#### Revisión de Kubernetes
+
+```text
+Usá el subagente devops-reviewer para revisar el desafío adicional de Kubernetes de la Prueba 2.
+
+Contexto: no tengo experiencia práctica con Kubernetes. Lo implementé con Claude para cumplir la parte opcional de la consigna; mi trabajo fue entender la estructura, ejecutarlo y validarlo. Ya lo levanté localmente y el login funciona. Quiero una revisión aunque no apliquemos todo: me sirve para entender qué está bien, qué está mal y qué me pueden preguntar en la entrevista.
+
+Revisalo contra la consigna (manifests de Deployment, Service e Ingress; que se levante siguiendo el README sin pasos manuales; explicación de la estructura y del manejo de secretos en un ambiente real) y contra CLAUDE.md. Prioridades: errores que impidan levantarlo en una máquina limpia, seguridad, malas prácticas y si el README alcanza para alguien que nunca usó kind. Incluí una lista de conceptos que debería poder explicar.
+
+No modifiques archivos. Guardá la revisión en docs/reviews/prueba-2-k8s-review-1.md.
+```
+
 ### Síntesis de la conversación iterativa con Claude (claude.ai)
 
 | Etapa | Qué pedí (síntesis) | Qué hice con la respuesta |
@@ -108,6 +150,15 @@ Agregá una entrada a docs/ai-usage.md con estas decisiones y su porqué. No hag
 | Node 24 | Probar Node 24 (Active LTS) | Falló npm ci por el lockfile; volví a Node 22 sin regenerar el lockfile |
 | Dependencias | Revisar una dependencia del frontend que recordaba como sospechosa | Encontré eslintrc y otras tres sin uso; decidí documentarlas en lugar de tocar el lockfile |
 | Revisión | Cómo invocar al revisor y qué hacer con su devolución | Analicé cada hallazgo y decidí cuáles aplicar, documentar o descartar |
+| Plan de la Prueba 3 | Cómo encarar el CI/CD antes de escribir código, tomando como referencia el pipeline de un proyecto propio | Lo pasé por el revisor antes de implementar y decidí dejar el CD y el merge a `main` para el final |
+| CI de la Prueba 3 | Workflow con lint, build, smoke test y push a Docker Hub, probado con `act` | `act` encontró dos problemas del smoke test antes de pushear; en GitHub diagnostiqué la variable de Docker Hub cargada como secreto |
+| Prueba 1 | Arquitectura en AWS partiendo de mi diagrama anterior y sus correcciones, y parámetros para la Pricing Calculator | Pregunté por cada componente, cargué yo la estimación y corregí errores de carga; pedí justificar cada línea en texto |
+| Servidor del CD | Paso a paso para crear la EC2 (seguridad, claves, Docker, usuario de deploy) | La cuenta de AWS quedó bloqueada por verificación; diagnosticamos la causa con los mails de AWS y rehice el servidor en una cuenta nueva con budget |
+| CD de la Prueba 3 | Workflows de staging, release y rollback, y script de deploy | Probé la demo completa (v1.0.0, cambio en el `index.html`, v1.1.0 y rollback); diagnosticamos el fallo del primer deploy y cambiamos el diseño a resolución por contenido |
+| Documentación | Un README por prueba y la corrección de la explicación de las migraciones | Lo pidió una revisión externa; reorganicé sin cambiar el contenido de fondo |
+| Prueba 2 en la nube | Desplegar la Prueba 2 en la EC2 | Propuse pasar las imágenes en un `.tar.gz`; elegimos Docker Hub y restringí el puerto a mi IP por las credenciales públicas del usuario de prueba |
+| Kubernetes | Implementar el desafío adicional sin experiencia previa, y entender cada pieza | Lo ejecuté, diagnostiqué el fallo por cgroup v1 en mi Docker Desktop y lo pasé por el revisor |
+| Preparación | Un documento de estudio con las justificaciones, preguntas probables y el guion de la defensa | Notas personales, fuera del repositorio |
 
 ## Conceptos aplicados
 
@@ -125,3 +176,31 @@ Agregá una entrada a docs/ai-usage.md con estas decisiones y su porqué. No hag
 - **Mínimo privilegio en variables y archivos:** Postgres recibe solo sus tres variables (no todo el `.env`) y el código queda de root, solo lectura para la app.
 - **Secretos fuera del repositorio:** solo se versiona `.env.example`; en la nube, Secrets Manager.
 - **Normalización de finales de línea:** `.gitattributes` fuerza LF para que `entrypoint.sh` funcione al clonar en Windows.
+
+**Prueba 1 (AWS):**
+
+- **Alta disponibilidad multi-AZ:** cada capa repartida en dos Availability Zones (ALB, tareas de ECS, RDS Multi-AZ, ElastiCache con réplica y un NAT por zona).
+- **Segmentación de red:** subredes públicas, privadas de aplicación y privadas de datos, con Security Groups encadenados.
+- **Servicios regionales fuera de la VPC:** DynamoDB y S3 se acceden por VPC Gateway Endpoints, sin pasar por el NAT.
+- **Desacople con colas:** SQS con DLQ entre la API y los microservicios externos.
+- **Defensa en el borde:** CloudFront como único punto de entrada, WAF y S3 privado con Origin Access Control.
+- **Well-Architected y responsabilidad compartida** como marco para justificar las decisiones.
+- **Costos y trade-offs:** dimensionar por el pico, identificar los costos fijos de la alta disponibilidad y decidir qué redundancia recortar.
+
+**Prueba 3 (CI/CD):**
+
+- **Build once, deploy many:** se buildea una vez en el CI; staging y producción despliegan la misma imagen, re-etiquetada sin rebuild.
+- **Tags inmutables:** cada imagen se identifica por el SHA del commit o por una versión SemVer; `latest` nunca se despliega.
+- **Trazabilidad de versiones:** `/version.txt` dentro de la imagen permite saber qué corre en cada ambiente.
+- **Pipeline como verificación:** lint (hadolint, shellcheck), smoke test y verificación desde afuera después de cada deploy.
+- **Rollback en dos niveles:** automático cuando un deploy no levanta, y manual para volver a una versión anterior.
+- **Promoción con aprobación:** GitHub Environments con revisores obligatorios y restricción de ramas y tags.
+- **Seguridad del pipeline:** mínimo privilegio en permisos y usuarios, host key verificada, sin actions de terceros con acceso a secretos e inputs sin interpolar para evitar inyección de comandos.
+- **Diseño robusto ante el proceso:** reemplazar reglas humanas (cómo mergear, esperar al CI) por verificaciones automáticas.
+
+**Kubernetes:**
+
+- **Estado deseado y reconciliación:** los manifests declaran cómo tiene que estar el cluster y los controladores lo mantienen.
+- **Separación de responsabilidades:** migraciones en un Job, base de datos en un StatefulSet y aplicación en Deployments.
+- **Probes, requests y limits:** el cluster sabe cuándo un pod está listo, cuándo reiniciarlo y cuántos recursos reservarle.
+- **Configuración y secretos como recursos:** ConfigMap y Secret, y su manejo en producción con un gestor de secretos externo.
