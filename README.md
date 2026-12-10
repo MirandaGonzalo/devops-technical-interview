@@ -9,7 +9,7 @@ Cada prueba tiene su propio README con las instrucciones, la justificación de l
 | Prueba | Qué contiene | Documentación |
 |---|---|---|
 | **1 — Diagrama de red en AWS** | Arquitectura en dos zonas de disponibilidad (CloudFront, WAF, ALB, ECS Fargate, RDS Multi-AZ, ElastiCache, DynamoDB, SQS), descripción y estimación de costos con trade-offs | [`prueba-1/README.md`](prueba-1/README.md) |
-| **2 — Deployment Django + React.js** | Backend y frontend dockerizados con un único `docker-compose.yml`, instrucciones para levantarlo en local y desplegarlo en AWS | [`prueba-2/README.md`](prueba-2/README.md) |
+| **2 — Deployment Django + React.js** | Backend y frontend dockerizados con un único `docker-compose.yml`, instrucciones para levantarlo en local y desplegarlo en AWS, y el desafío adicional en Kubernetes local con kind (`prueba-2/k8s/`) | [`prueba-2/README.md`](prueba-2/README.md) |
 | **3 — CI/CD con nginx** | Imagen de nginx y pipeline en GitHub Actions: CI, staging automático, producción por tag con aprobación y rollback | [`prueba-3/README.md`](prueba-3/README.md) |
 
 **Prueba 3 desplegada:** staging en http://54.236.97.25:8080 y producción en http://54.236.97.25 (cada uno con `/version.txt`, que muestra el SHA de la imagen que corre).
@@ -21,7 +21,7 @@ Cada prueba tiene su propio README con las instrucciones, la justificación de l
 ```
 .
 ├── prueba-1/             # Diagrama (draw.io y PNG), estimación de costos (PDF) y README
-├── prueba-2/             # Backend, frontend, docker-compose.yml y README
+├── prueba-2/             # Backend, frontend, docker-compose.yml, manifests de Kubernetes (k8s/) y README
 ├── prueba-3/             # Dockerfile de nginx, index.html, compose, deploy.sh y README
 ├── .github/
 │   ├── workflows/        # CI y CD de la Prueba 3

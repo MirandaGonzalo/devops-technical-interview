@@ -1,0 +1,12 @@
+# Cluster local de un solo nodo. El nodo publica su puerto 80 en el 8081 de la máquina,
+# donde escucha Envoy (el proxy de Contour, el ingress controller).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: craftech
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8081
+        listenAddress: "127.0.0.1"
+        protocol: TCP
