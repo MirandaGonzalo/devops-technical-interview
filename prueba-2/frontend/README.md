@@ -1,3 +1,5 @@
+> **README original del template de la aplicación.** Sus instrucciones no aplican a esta entrega: para levantar la aplicación, ver [`../README.md`](../README.md).
+
 ## ✨ Quick Start in `Docker`
 
 > Start the app in Docker

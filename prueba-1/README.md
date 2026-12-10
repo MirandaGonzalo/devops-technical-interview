@@ -86,7 +86,7 @@ Estimación con la [AWS Pricing Calculator](https://calculator.aws/#/estimate?id
 | S3 | 1 GB del frontend | 0,07 |
 | **Total** | | **≈ 223,67** |
 
-La exportación completa de la calculadora está en [`prueba-1/estimacion-costos.pdf`](estimacion-costos.pdf). El NAT Gateway se calculó aparte con el [precio oficial](https://aws.amazon.com/vpc/pricing/) (0,045 USD por hora y por GB procesado), porque la calculadora exige cargar al menos un NAT regional al activar NAT Gateway; como el diseño usa dos zonales, se calcularon aparte.
+La exportación completa de la calculadora está en [`estimacion-costos.pdf`](estimacion-costos.pdf). **El total de la calculadora es 157,07 USD; sumando los 66,60 USD del NAT, da 223,67 USD.** El NAT Gateway se calculó con el [precio oficial](https://aws.amazon.com/vpc/pricing/) (0,045 USD por hora y por GB procesado) y no en la calculadora, porque esta exige cargar al menos un NAT regional al activar NAT Gateway, y el diseño usa dos zonales.
 
 **Justificación de cada línea de la estimación**
 
