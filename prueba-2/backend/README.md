@@ -1,3 +1,4 @@
+> **README original del template de la aplicación.** Sus instrucciones no aplican a esta entrega: para levantar la aplicación, ver [`../README.md`](../README.md).
 
 # Django API Server
 

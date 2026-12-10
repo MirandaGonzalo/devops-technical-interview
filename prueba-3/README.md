@@ -4,7 +4,7 @@ Un cambio en `prueba-3/index.html` (o en cualquier archivo de `prueba-3/`) dispa
 
 | Ambiente | URL | Cuándo se despliega |
 |---|---|---|
-| Staging | http://54.236.97.25:8080 ([`/version.txt`](http://54.236.97.25:8080/version.txt)) | Automáticamente con cada push a `main` |
+| Staging | http://54.236.97.25:8080 ([`/version.txt`](http://54.236.97.25:8080/version.txt)) | Automáticamente con cada push a `main` que toque `prueba-3/` |
 | Producción | http://54.236.97.25 ([`/version.txt`](http://54.236.97.25/version.txt)) | Con un tag `prueba3-vX.Y.Z`, previa aprobación manual |
 
 `/version.txt` devuelve el SHA del commit con el que se buildeó la imagen: es la forma de verificar qué versión corre en cada ambiente.
@@ -52,7 +52,7 @@ Cada build publica dos tags:
 
 ### Por qué el filtro `paths: prueba-3/**`
 
-El repositorio tiene tres pruebas, y el pipeline solo tiene que correr cuando cambia algo de esta. El filtro incluye toda la carpeta `prueba-3/` y el propio workflow, en lugar de solo el `index.html`, porque un cambio en el `Dockerfile`, en el `docker-compose.yml` o en el workflow también cambia lo que se buildea o cómo se prueba. El costo es que un cambio que no afecta la imagen (por ejemplo, el `.env.example`) también publica una imagen nueva. Para una imagen de este tamaño es preferible eso a que un cambio relevante quede sin buildear.
+El repositorio tiene tres pruebas, y el pipeline solo tiene que correr cuando cambia algo de esta. El filtro incluye toda la carpeta `prueba-3/` y el propio workflow, en lugar de solo el `index.html`, porque un cambio en el `Dockerfile`, en el `docker-compose.yml` o en el workflow también cambia lo que se buildea o cómo se prueba. El costo es que un cambio que no afecta la imagen (por ejemplo, este README o el `.env.example`) también publica una imagen nueva y redespliega staging. Para una imagen de este tamaño es preferible eso a que un cambio relevante quede sin buildear.
 
 ### Por qué no hay caché de build ni digest fijo
 
@@ -186,10 +186,9 @@ La clave de deploy se genera aparte, sin passphrase porque la usa GitHub Actions
 - **Quién puede crear releases:** cualquiera con permiso de escritura puede pushear un tag `prueba3-v*`. Con un solo autor no hace falta más; en un equipo se agregaría un ruleset de tags, además de la aprobación de producción que ya existe.
 - **CD pull-based (por ejemplo, Watchtower) descartado:** sigue un tag móvil (`latest`), lo que choca con desplegar cada ambiente por un SHA conocido y con la aprobación manual de producción.
 
-
 ## Validaciones: el pipeline en rojo
 
-Un pipeline que nunca falla no demuestra nada. Para comprobar que cada validación frena lo que tiene que frenar, se rompió a propósito una cosa por vez. Las cuatro primeras se hicieron en pull requests de ramas `test/*` que se cerraron sin mergear, y el tag se borró después: los runs quedan en el historial de Actions, pero nada de eso llegó a `develop`, a `main` ni a Docker Hub.
+Un pipeline que nunca falla no demuestra nada. Para comprobar que cada validación frena lo que tiene que frenar, se rompió a propósito una cosa por vez. Las tres primeras se hicieron en pull requests de ramas `test/*` que se cerraron sin mergear; la cuarta, pusheando un tag `prueba3-v1.2` que se borró después; y la quinta, lanzando el rollback a mano (`workflow_dispatch`). Los runs quedan en el historial de Actions, pero nada de eso llegó a `develop`, a `main` ni a Docker Hub.
 
 | Qué se rompió | Qué lo detectó | Resultado | Run |
 |---|---|---|---|
